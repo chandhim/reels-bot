@@ -1,0 +1,91 @@
+"""Gemini API client (free tier only, C-1). Uses the google-genai SDK."""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from reels_bot.http import MAX_RETRIES, backoff_delay, is_retryable
+from reels_bot.ops.log import external_call
+
+if TYPE_CHECKING:
+    from reels_bot.db.repo import Repo
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+def parse_json_text(text: str) -> Any:
+    """Parse model output as JSON, tolerating ```json fences."""
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"model did not return JSON: {exc}") from exc
+
+
+class GeminiClient:
+    SERVICE = "gemini"
+
+    def __init__(
+        self, api_key: str, repo: Repo | None, daily_limit: int, sleep: Callable[[float], None] = time.sleep
+    ) -> None:
+        if not api_key:
+            raise LLMError("GEMINI_API_KEY is not set")
+        from google import genai
+
+        self._client = genai.Client(api_key=api_key)
+        self.repo = repo
+        self.daily_limit = daily_limit
+        self.sleep = sleep
+
+    def _call(self, name: str, fn: Callable[[], Any]) -> Any:
+        from google.genai import errors
+
+        attempt = 0
+        while True:
+            try:
+                with external_call(self.repo, self.SERVICE, name, self.daily_limit) as rec:
+                    try:
+                        result = fn()
+                    except errors.APIError as exc:
+                        rec.status = exc.code
+                        raise
+                    rec.status = 200
+                    return result
+            except errors.APIError as exc:
+                if not is_retryable(int(exc.code or 0)) or attempt >= MAX_RETRIES:
+                    raise LLMError(f"Gemini {name} failed: {exc.code} {exc.message}") from exc
+                self.sleep(backoff_delay(attempt, base=4.0))
+                attempt += 1
+
+    def generate_json(
+        self, model: str, prompt: str, schema: dict[str, Any], images: list[bytes] | None = None
+    ) -> Any:
+        from google.genai import types
+
+        contents: list[Any] = [prompt]
+        for image in images or []:
+            contents.append(types.Part.from_bytes(data=image, mime_type="image/jpeg"))
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json", response_json_schema=schema, temperature=0.7
+        )
+        response = self._call(
+            f"generate:{model}",
+            lambda: self._client.models.generate_content(model=model, contents=contents, config=config),
+        )
+        return parse_json_text(response.text or "")
+
+    def embed(self, model: str, text: str) -> list[float]:
+        response = self._call(
+            f"embed:{model}", lambda: self._client.models.embed_content(model=model, contents=text)
+        )
+        return [float(v) for v in response.embeddings[0].values]
+
+    def list_models(self) -> list[str]:
+        models = self._call("list_models", lambda: list(self._client.models.list()))
+        return [str(m.name).removeprefix("models/") for m in models]

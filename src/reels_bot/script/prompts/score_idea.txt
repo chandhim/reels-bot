@@ -1,0 +1,20 @@
+You review AI tools for a short-video channel that demos one tool per video.
+
+Tool name: {{name}}
+Homepage: {{url}}
+Description: {{description}}
+Homepage text (may be cut):
+"""
+{{page_text}}
+"""
+
+Return JSON with these fields:
+- "category": one short lowercase word for the tool's main domain, for example "productivity", "coding", "design", "writing", "video", "audio", "research", "finance", "health", "kids", "adult", "gambling", "crypto".
+- "blocked": true if the tool is mainly about any of: {{blocked_categories}}. Otherwise false.
+- "novelty": 1-10, how new and surprising the tool is.
+- "demo": 1-10, how well the tool can be shown by scrolling its homepage on screen.
+- "appeal": 1-10, how many ordinary people would care.
+- "suggested_format": the video format the idea suits best, one of: {{formats}}.
+- "reason": one short sentence.
+
+Score honestly. Use only the information above.

@@ -1,0 +1,119 @@
+"""Dependency container. Production wiring lives here; tests build a container of fakes."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from reels_bot.config import Settings
+from reels_bot.db.models import utcnow
+from reels_bot.db.repo import Repo
+from reels_bot.interfaces import (
+    LLM,
+    TTS,
+    Alerter,
+    IdeaSource,
+    Media,
+    PageLoader,
+    Publisher,
+    Recorder,
+    Renderer,
+    StatsSource,
+    StockVideo,
+    Transcriber,
+)
+
+
+@dataclass
+class Services:
+    settings: Settings
+    repo: Repo
+    llm: LLM
+    pages: PageLoader
+    recorder: Recorder
+    tts: TTS
+    media: Media
+    stock: StockVideo
+    transcriber: Transcriber
+    renderer: Renderer
+    sources: list[IdeaSource]
+    alerter: Alerter
+    publishers: dict[str, Publisher] = field(default_factory=dict)
+    stats_sources: dict[str, StatsSource] = field(default_factory=dict)
+    now: Callable[[], datetime] = utcnow
+    safety_checks: bool = True  # P3: score gate, duplicate check, fact check
+
+
+def build_services(settings: Settings, repo: Repo) -> Services:
+    """Wire the real clients. Imports are lazy so missing optional packages only fail where used."""
+    from reels_bot.broll.pexels import PexelsClient
+    from reels_bot.captions.whisper import WhisperTranscriber
+    from reels_bot.gemini import GeminiClient
+    from reels_bot.http import HttpClient
+    from reels_bot.ideas.sources import GitHubSource, HackerNewsSource, ProductHuntSource
+    from reels_bot.media import FFmpeg
+    from reels_bot.ops.alerts import make_alerter
+    from reels_bot.ops.tokens import TokenStore
+    from reels_bot.record.recorder import PlaywrightPages, PlaywrightRecorder
+    from reels_bot.render.remotion import RemotionRenderer
+    from reels_bot.voice.tts import KokoroTTS
+
+    cfg, secrets, paths = settings.config, settings.secrets, settings.paths
+    http = HttpClient(repo)
+    media = FFmpeg()
+    store = TokenStore(paths.tokens)
+    source_map: dict[str, Callable[[], IdeaSource]] = {
+        "hackernews": lambda: HackerNewsSource(http),
+        "producthunt": lambda: ProductHuntSource(http, secrets.product_hunt_token),
+        "github": lambda: GitHubSource(http, secrets.github_token),
+    }
+    publishers: dict[str, Publisher] = {}
+    stats: dict[str, StatsSource] = {}
+    if cfg.platforms.youtube.enabled:
+        from reels_bot.publish.youtube import YouTubeClient
+
+        yt = YouTubeClient(store, repo, cfg.platforms.youtube.category_id)
+        publishers["youtube"] = yt
+        stats["youtube"] = yt
+    if cfg.platforms.instagram.enabled:
+        from reels_bot.publish.instagram import InstagramClient
+        from reels_bot.publish.meta import SupabaseStorage
+
+        fallback = (
+            SupabaseStorage(http, secrets.supabase_url, secrets.supabase_key)
+            if secrets.supabase_url
+            else None
+        )
+        ig = InstagramClient(http, store, cfg.platforms.instagram.share_to_feed, fallback)
+        publishers["instagram"] = ig
+        stats["instagram"] = ig
+    if cfg.platforms.facebook.enabled:
+        from datetime import timedelta
+
+        from reels_bot.publish.facebook import FacebookClient
+
+        fb = FacebookClient(
+            http,
+            store,
+            cfg.platforms.facebook.page_id,
+            posts_last_24h=lambda: repo.posts_in_window("facebook", utcnow() - timedelta(hours=24)),
+        )
+        publishers["facebook"] = fb
+        stats["facebook"] = fb
+    return Services(
+        settings=settings,
+        repo=repo,
+        llm=GeminiClient(secrets.gemini_api_key, repo, cfg.gemini.max_calls_per_day),
+        pages=PlaywrightPages(repo),
+        recorder=PlaywrightRecorder(media, repo),
+        tts=KokoroTTS(cfg.voice.lang_code),
+        media=media,
+        stock=PexelsClient(http, secrets.pexels_api_key),
+        transcriber=WhisperTranscriber(),
+        renderer=RemotionRenderer(paths.remotion),
+        sources=[source_map[name]() for name in cfg.ideas.sources],
+        alerter=make_alerter(cfg.alerts.channel, secrets, http),
+        publishers=publishers,
+        stats_sources=stats,
+    )

@@ -1,0 +1,21 @@
+{
+  "name": "reels-bot-remotion",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Remotion compositions for reels-bot (one per video format).",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "render:sample": "remotion render src/index.ts ToolSpotlight out/sample.mp4 --props=sample/props.json --public-dir=sample"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.6.0"
+  }
+}

@@ -1,0 +1,25 @@
+# secrets and runtime state (NFR-6)
+.env
+data/
+work/
+*.client_secret*.json
+client_secret*.json
+
+# music is added by the owner; keep the folder only
+assets/music/*
+!assets/music/.gitkeep
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# node / remotion
+remotion/node_modules/
+remotion/out/

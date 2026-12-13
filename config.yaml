@@ -1,0 +1,55 @@
+# reels-bot settings (non-secret). Secrets go in .env.
+dry_run: true                # FR-CFG-2: keep true until AT-7, the first live test
+timezone_local: Asia/Colombo
+audience_timezone: America/New_York
+posts_per_day: 1             # set to 2 after P3; the bot still posts 1/day until 14 days pass with no kill-switch event (FR-GATE-5)
+slots: ["08:30", "19:30"]    # audience time zone
+produce_at: "01:00"          # local time
+# FR-FMT-1: formats in rotation. three_tools and tool_vs_tool record 3 / 2 different sites.
+formats: [tool_spotlight, hidden_feature, three_tools, tool_vs_tool]
+
+gemini:
+  # Free-tier model IDs as listed by Google AI Studio in Dec 2026. `reels-bot doctor` checks they exist.
+  text_model: "gemini-3.5-flash-lite"
+  judge_model: "gemini-3.6-flash"
+  embed_model: "gemini-embedding-001"
+  max_calls_per_day: 200
+
+voice:
+  engine: kokoro
+  lang_code: "a"             # American English
+  voices: ["af_heart", "af_bella", "am_michael"]
+
+ideas:
+  sources: [hackernews, producthunt, github]
+  blocked_categories: [finance, health, kids, adult, gambling, crypto]
+  domain_cooldown_days: 90
+  blocklist_domains: []
+
+affiliates: {}               # domain -> affiliate URL, e.g. example-tool.com: "https://example-tool.com/?ref=CODE"
+link_in_bio_url: ""
+
+ai_label:
+  # FR-PUB-YT-2 / NFR-7: the voice is synthetic, so the platform AI label is set.
+  synthetic_voice_counts_as_ai: true
+
+platforms:
+  youtube:   { enabled: true,  category_id: 28 }
+  instagram: { enabled: false, share_to_feed: true }
+  facebook:  { enabled: false, page_id: "" }
+
+quality:
+  min_duration_s: 15
+  max_duration_s: 60
+  min_recording_share: 0.5
+  gate_min_avg: 7
+  gate_min_single: 5
+  duplicate_threshold: 0.85
+  banned_words: ["game-changer", "game changer", "revolutionary", "guaranteed", "mind-blowing", "insane"]
+
+killswitch:
+  views_drop_pct: 70
+  max_consecutive_failures: 3
+
+alerts:
+  channel: none              # none | telegram | email

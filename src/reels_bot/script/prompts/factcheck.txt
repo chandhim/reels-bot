@@ -1,0 +1,11 @@
+Check each narration sentence against the PAGE TEXT. A sentence is "supported" only if the PAGE TEXT states or clearly implies it. Calls to action such as "follow for more" are always supported.
+
+PAGE TEXT:
+"""
+{{page_text}}
+"""
+
+SENTENCES:
+{{sentences}}
+
+Return JSON: {"results": [{"index": <number>, "sentence": "...", "supported": true|false, "reason": "..."}]} with one entry per sentence, in order.
