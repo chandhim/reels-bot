@@ -105,9 +105,7 @@ class PublishService:
         except PublishError as exc:
             status = "skipped" if exc.kind == "limit" else "failed"
             self.repo.upsert_post(video.id, platform, status=status, error=f"{exc.kind}: {exc}"[:1000])
-            log_event(
-                "publish_failed", video_id=video.id, platform=platform, kind=exc.kind, error=str(exc)[:300]
-            )
+            log_event("publish_failed", video_id=video.id, platform=platform, kind=exc.kind, error=str(exc)[:300])
             if status == "failed":
                 self.killswitch.on_publish_error(platform, exc.kind, str(exc))
                 self.killswitch.check_consecutive_failures()
@@ -134,9 +132,7 @@ class PublishService:
         except PublishError as exc:
             log_event("status_check_failed", platform=platform, kind=exc.kind)
             return
-        post = next(
-            (p for p in self.repo.recent_posts(20, platform=platform) if p.remote_id == remote_id), None
-        )
+        post = next((p for p in self.repo.recent_posts(20, platform=platform) if p.remote_id == remote_id), None)
         if status.state in {"rejected", "failed"}:
             if post:
                 self.repo.update_post(post.id, verified=True, error=f"{status.state}: {status.reason}")
@@ -187,9 +183,7 @@ class PublishService:
         self._reschedule(video)  # try again at the next slot
 
     def _reschedule(self, video: Video) -> None:
-        taken = {
-            v.slot_at for v in self.repo.videos_in([VideoState.QUEUED]) if v.slot_at and v.id != video.id
-        }
+        taken = {v.slot_at for v in self.repo.videos_in([VideoState.QUEUED]) if v.slot_at and v.id != video.id}
         slot = next_free_slot(
             self.s.now(), taken, self.cfg.slots, self.cfg.audience_timezone, self.producer.posts_per_day
         )

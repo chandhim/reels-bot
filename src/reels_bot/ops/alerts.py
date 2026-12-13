@@ -62,9 +62,7 @@ class EmailAlerter:
             log_event("alert_failed", channel="email", error=type(exc).__name__)
 
 
-def make_alerter(
-    channel: str, secrets: Secrets, http: HttpClient
-) -> NullAlerter | TelegramAlerter | EmailAlerter:
+def make_alerter(channel: str, secrets: Secrets, http: HttpClient) -> NullAlerter | TelegramAlerter | EmailAlerter:
     if channel == "telegram" and secrets.telegram_bot_token and secrets.telegram_chat_id:
         return TelegramAlerter(http, secrets.telegram_bot_token, secrets.telegram_chat_id)
     if channel == "email" and secrets.smtp_user and secrets.smtp_app_password:

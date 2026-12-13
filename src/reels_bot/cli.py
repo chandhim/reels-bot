@@ -63,9 +63,7 @@ def doctor(online: bool = typer.Option(False, help="Also check Gemini model IDs 
     failed = 0
     for check in results:
         mark = "OK  " if check.ok else ("FAIL" if check.required else "WARN")
-        color = (
-            typer.colors.GREEN if check.ok else (typer.colors.RED if check.required else typer.colors.YELLOW)
-        )
+        color = typer.colors.GREEN if check.ok else (typer.colors.RED if check.required else typer.colors.YELLOW)
         typer.secho(f"[{mark}] {check.name}" + (f"  ({check.detail})" if check.detail else ""), fg=color)
         if not check.ok and check.fix:
             typer.echo(f"       fix: {check.fix}")
@@ -188,9 +186,7 @@ def publish_due() -> None:
 @app.command("run-once")
 def run_once(
     publish_now: bool = typer.Option(False, "--publish-now", help="Post the video straight away."),
-    sample: Path | None = typer.Option(
-        None, "--sample", help="Post this existing MP4 instead of making one."
-    ),
+    sample: Path | None = typer.Option(None, "--sample", help="Post this existing MP4 instead of making one."),
     title: str = typer.Option("Testing my AI tools channel", help="Title for --sample."),
 ) -> None:
     """Make one video and post it straight away; used for the first live test."""
@@ -209,9 +205,7 @@ def run_once(
         if video is None:
             typer.echo("No video was made; see `reels-bot status` and the logs.")
             raise typer.Exit(1)
-        typer.echo(
-            f"video {video.id}: {video.state}" + (f" ({video.reject_reason})" if video.reject_reason else "")
-        )
+        typer.echo(f"video {video.id}: {video.state}" + (f" ({video.reject_reason})" if video.reject_reason else ""))
         for platform, outcome in results.items():
             typer.echo(f"{platform}: {outcome}")
 
@@ -239,17 +233,14 @@ def status() -> None:
     typer.echo("\nQueue:")
     for v in report.queue:
         typer.echo(
-            f"  video {v.id} [{v.format}] slot {v.slot_at:%Y-%m-%d %H:%M} UTC"
-            if v.slot_at
-            else f"  video {v.id}"
+            f"  video {v.id} [{v.format}] slot {v.slot_at:%Y-%m-%d %H:%M} UTC" if v.slot_at else f"  video {v.id}"
         )
     if not report.queue:
         typer.echo("  (empty)")
     typer.echo("\nIn progress / failed:")
     for v in report.in_progress:
         typer.echo(
-            f"  video {v.id}: {v.state} (attempts {v.attempts})"
-            + (f" - {v.last_error[:150]}" if v.last_error else "")
+            f"  video {v.id}: {v.state} (attempts {v.attempts})" + (f" - {v.last_error[:150]}" if v.last_error else "")
         )
     if not report.in_progress:
         typer.echo("  (none)")

@@ -46,9 +46,7 @@ class FFmpeg:
         self.ffprobe = shutil.which(ffprobe) or ffprobe
 
     def probe(self, path: Path) -> ProbeInfo:
-        out = _run(
-            [self.ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)]
-        ).stdout
+        out = _run([self.ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)]).stdout
         data = json.loads(out)
         video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), None)
         audio = next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), None)
@@ -65,9 +63,7 @@ class FFmpeg:
         )
 
     def duration(self, path: Path) -> float:
-        out = _run(
-            [self.ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)]
-        ).stdout
+        out = _run([self.ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)]).stdout
         return float(json.loads(out).get("format", {}).get("duration", 0) or 0)
 
     def to_vertical(self, src: Path, dst: Path, start_s: float = 0.0) -> None:
@@ -161,9 +157,7 @@ class FFmpeg:
             ]
         )
 
-    def silences(
-        self, path: Path, min_silence_s: float, noise_db: float = -40.0
-    ) -> list[tuple[float, float]]:
+    def silences(self, path: Path, min_silence_s: float, noise_db: float = -40.0) -> list[tuple[float, float]]:
         """FR-QA-2: silencedetect, returns (start, end) of each silence."""
         result = _run(
             [

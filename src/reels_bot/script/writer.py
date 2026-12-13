@@ -57,9 +57,7 @@ class Script(BaseModel):
     @field_validator("hashtags")
     @classmethod
     def _hashtags(cls, value: list[str]) -> list[str]:
-        return [
-            tag if tag.startswith("#") else f"#{tag}" for tag in (t.strip().replace(" ", "") for t in value)
-        ]
+        return [tag if tag.startswith("#") else f"#{tag}" for tag in (t.strip().replace(" ", "") for t in value)]
 
     @field_validator("format")
     @classmethod
@@ -149,9 +147,7 @@ def validate_script(script: Script, tools: list[ToolPage], banned: list[str], fm
             problems.append(f"point {i + 1} tool_index {point.tool_index} is out of range")
             continue
         if normalise(point.scroll_target) not in normalise(tools[point.tool_index].page_text):
-            problems.append(
-                f"point {i + 1} scroll_target is not copied exactly from the page: {point.scroll_target!r}"
-            )
+            problems.append(f"point {i + 1} scroll_target is not copied exactly from the page: {point.scroll_target!r}")
     all_text = " ".join(
         [script.title, script.caption, script.narration_text(), *(p.on_screen_text for p in script.points)]
     )
@@ -166,8 +162,7 @@ def page_text_for_prompt(tools: list[ToolPage]) -> str:
         return tools[0].page_text[:MAX_PAGE_CHARS]
     share = MAX_PAGE_CHARS // len(tools)
     return "\n\n".join(
-        f"=== TOOL {i} (tool_index {i}): {t.name} - {t.url} ===\n{t.page_text[:share]}"
-        for i, t in enumerate(tools)
+        f"=== TOOL {i} (tool_index {i}): {t.name} - {t.url} ===\n{t.page_text[:share]}" for i, t in enumerate(tools)
     )
 
 
@@ -197,9 +192,7 @@ class ScriptWriter:
         if feedback:
             feedback_block += f"\nA reviewer rejected the last version. Fix these problems:\n{feedback}\n"
         if problems:
-            feedback_block += (
-                "\nYour previous answer was invalid:\n" + "\n".join(f"- {p}" for p in problems) + "\n"
-            )
+            feedback_block += "\nYour previous answer was invalid:\n" + "\n".join(f"- {p}" for p in problems) + "\n"
         tool_names = ", ".join(f"{i}: {t.name}" for i, t in enumerate(tools))
         fmt_info = FORMATS[fmt]
         cta_extra = " Mention that the link is in the description." if has_affiliate else ""

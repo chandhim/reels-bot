@@ -48,9 +48,7 @@ def check_tools() -> list[Check]:
     node = _version(["node", "--version"])
     major = int(re.sub(r"[^\d].*", "", node.lstrip("v")) or 0) if node else 0
     checks.append(
-        Check(
-            "Node 20+", major >= 20, node or "not found", "Install Node.js 20 LTS or newer from nodejs.org."
-        )
+        Check("Node 20+", major >= 20, node or "not found", "Install Node.js 20 LTS or newer from nodejs.org.")
     )
     for tool in ("ffmpeg", "ffprobe"):
         v = _version([tool, "-version"])
@@ -102,9 +100,7 @@ def check_playwright() -> Check:
             path = Path(pw.chromium.executable_path)
         return Check("Playwright Chromium", path.exists(), str(path), "python -m playwright install chromium")
     except Exception as exc:
-        return Check(
-            "Playwright Chromium", False, type(exc).__name__, "python -m playwright install chromium"
-        )
+        return Check("Playwright Chromium", False, type(exc).__name__, "python -m playwright install chromium")
 
 
 def check_remotion(root: Path) -> Check:
@@ -202,9 +198,7 @@ def check_settings(settings: Settings) -> list[Check]:
                 "Set SMTP_USER and SMTP_APP_PASSWORD (a Gmail app password) in .env.",
             )
         )
-    tracks = [
-        p for p in paths.music.glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg", ".aac"}
-    ]
+    tracks = [p for p in paths.music.glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg", ".aac"}]
     out.append(
         Check(
             "Music tracks (15-20)",

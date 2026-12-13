@@ -53,9 +53,7 @@ def probe_problems(info: ProbeInfo, quality: QualityConfig) -> list[str]:
 
 def silence_problems(silences: list[tuple[float, float]], max_s: float = MAX_SILENCE_S) -> list[str]:
     """FR-QA-2."""
-    return [
-        f"silence of {end - start:.1f}s at {start:.1f}s" for start, end in silences if end - start > max_s
-    ]
+    return [f"silence of {end - start:.1f}s at {start:.1f}s" for start, end in silences if end - start > max_s]
 
 
 def _tokens(text: str) -> list[str]:
@@ -74,14 +72,10 @@ def transcript_overlap(transcript: str, narration: str) -> float:
     return matched / total
 
 
-def transcript_problems(
-    transcript: str, narration: str, minimum: float = MIN_TRANSCRIPT_OVERLAP
-) -> list[str]:
+def transcript_problems(transcript: str, narration: str, minimum: float = MIN_TRANSCRIPT_OVERLAP) -> list[str]:
     """FR-QA-3."""
     overlap = transcript_overlap(transcript, narration)
-    return (
-        [] if overlap >= minimum else [f"captions match the script only {overlap:.0%} (need {minimum:.0%})"]
-    )
+    return [] if overlap >= minimum else [f"captions match the script only {overlap:.0%} (need {minimum:.0%})"]
 
 
 def content_problems(

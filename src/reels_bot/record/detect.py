@@ -23,12 +23,8 @@ _CAPTCHA_TEXT = re.compile(
     r"enable javascript and cookies to continue|just a moment\.\.\.",
     re.I,
 )
-_LOGIN_PATH = re.compile(
-    r"/(login|log-in|signin|sign-in|auth|account/login|users/sign_in|session)(/|$|\?)", re.I
-)
-_LOGIN_TEXT = re.compile(
-    r"\b(sign in|log in|login|sign up to continue|create an account to continue)\b", re.I
-)
+_LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|auth|account/login|users/sign_in|session)(/|$|\?)", re.I)
+_LOGIN_TEXT = re.compile(r"\b(sign in|log in|login|sign up to continue|create an account to continue)\b", re.I)
 _PASSWORD_INPUT = re.compile(r"<input[^>]+type=[\"']?password", re.I)
 
 

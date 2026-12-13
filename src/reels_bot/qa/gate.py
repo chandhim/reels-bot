@@ -48,9 +48,7 @@ def judge(
     script_text = json.dumps(
         {"hook": script.hook, "points": [p.model_dump() for p in script.points], "cta": script.cta}, indent=1
     )
-    prompt = prompts.render(
-        "judge", title=script.title, caption=caption, script=script_text, frame_count=len(frames)
-    )
+    prompt = prompts.render("judge", title=script.title, caption=caption, script=script_text, frame_count=len(frames))
     raw = llm.generate_json(model, prompt, JUDGE_SCHEMA, images=frames)
     scores: dict[str, float] = {}
     for c in CRITERIA:

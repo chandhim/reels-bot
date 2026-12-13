@@ -23,12 +23,7 @@ def classify_meta_error(status: int, body: Any) -> str:
     code = int(err.get("code", 0) or 0)
     message = str(err.get("message", "")) + " " + str(err.get("error_user_msg", ""))
     lowered = message.lower()
-    if (
-        code in _POLICY_CODES
-        or "policy" in lowered
-        or "violat" in lowered
-        or "community standards" in lowered
-    ):
+    if code in _POLICY_CODES or "policy" in lowered or "violat" in lowered or "community standards" in lowered:
         return "policy"
     if "restricted" in lowered or "disabled" in lowered or "suspended" in lowered:
         return "account"
@@ -60,9 +55,7 @@ class SupabaseStorage:
 
     def __init__(self, http: HttpClient, url: str, key: str, bucket: str = "reels") -> None:
         if not url or not key:
-            raise PublishError(
-                "Supabase fallback is not configured (SUPABASE_URL / SUPABASE_KEY)", kind="permanent"
-            )
+            raise PublishError("Supabase fallback is not configured (SUPABASE_URL / SUPABASE_KEY)", kind="permanent")
         self.http = http
         self.base = url.rstrip("/")
         self.key = key

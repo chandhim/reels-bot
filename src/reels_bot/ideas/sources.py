@@ -10,9 +10,7 @@ from urllib.parse import urlparse
 from reels_bot.http import HttpClient
 from reels_bot.interfaces import Candidate
 
-AI_WORDS = re.compile(
-    r"\b(ai|llm|gpt|agent|agents|genai|chatbot|copilot|ml|machine learning|claude|gemini)\b", re.I
-)
+AI_WORDS = re.compile(r"\b(ai|llm|gpt|agent|agents|genai|chatbot|copilot|ml|machine learning|claude|gemini)\b", re.I)
 
 
 def domain_of(url: str) -> str:
@@ -70,9 +68,7 @@ class ProductHuntSource:
     name = "producthunt"
     URL = "https://api.producthunt.com/v2/api/graphql"
 
-    def __init__(
-        self, http: HttpClient, token: str, now: Callable[[], datetime] = lambda: datetime.now(UTC)
-    ) -> None:
+    def __init__(self, http: HttpClient, token: str, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self.http = http
         self.token = token
         self.now = now

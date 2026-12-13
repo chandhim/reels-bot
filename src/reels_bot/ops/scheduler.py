@@ -51,9 +51,7 @@ def slot_times_for_day(day: date, slots: list[str], tz: str, posts_per_day: int)
     return out
 
 
-def next_free_slot(
-    now_utc: datetime, taken: set[datetime], slots: list[str], tz: str, posts_per_day: int
-) -> datetime:
+def next_free_slot(now_utc: datetime, taken: set[datetime], slots: list[str], tz: str, posts_per_day: int) -> datetime:
     """First slot after `now_utc` that no queued video holds."""
     local_today = now_utc.replace(tzinfo=UTC).astimezone(ZoneInfo(tz)).date()
     for offset in range(0, 400):

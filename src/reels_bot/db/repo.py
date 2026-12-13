@@ -197,9 +197,7 @@ class Repo:
                 setattr(video, key, value)
             return video
 
-    def transition(
-        self, video_id: int, to_state: VideoState, note: str | None = None, **fields: Any
-    ) -> Video:
+    def transition(self, video_id: int, to_state: VideoState, note: str | None = None, **fields: Any) -> Video:
         with self.session() as s:
             video = s.get(Video, video_id)
             if video is None:
@@ -282,9 +280,7 @@ class Repo:
 
     def gate_scores(self, video_id: int) -> list[GateScore]:
         with self.session() as s:
-            return list(
-                s.scalars(select(GateScore).where(GateScore.video_id == video_id).order_by(GateScore.id))
-            )
+            return list(s.scalars(select(GateScore).where(GateScore.video_id == video_id).order_by(GateScore.id)))
 
     # ---------- posts ----------
     def get_post(self, video_id: int, platform: str) -> Post | None:
@@ -306,9 +302,7 @@ class Repo:
         with self.session() as s:
             return list(s.scalars(select(Post).where(Post.video_id == video_id)))
 
-    def recent_posts(
-        self, limit: int, platform: str | None = None, status: str | None = "posted"
-    ) -> list[Post]:
+    def recent_posts(self, limit: int, platform: str | None = None, status: str | None = "posted") -> list[Post]:
         with self.session() as s:
             stmt = select(Post).order_by(Post.posted_at.desc(), Post.id.desc()).limit(limit)
             if platform:
@@ -319,12 +313,7 @@ class Repo:
 
     def latest_publish_attempts(self, limit: int) -> list[Post]:
         with self.session() as s:
-            stmt = (
-                select(Post)
-                .where(Post.status.in_(["posted", "failed"]))
-                .order_by(Post.id.desc())
-                .limit(limit)
-            )
+            stmt = select(Post).where(Post.status.in_(["posted", "failed"])).order_by(Post.id.desc()).limit(limit)
             return list(s.scalars(stmt))
 
     def posts_in_window(self, platform: str, since: datetime) -> int:
@@ -367,9 +356,7 @@ class Repo:
             posts = list(s.scalars(select(Post).where(Post.posted_at >= start, Post.posted_at < end)))
             total = 0
             for post in posts:
-                stat = s.scalar(
-                    select(Stat).where(Stat.post_id == post.id).order_by(Stat.collected_at.desc()).limit(1)
-                )
+                stat = s.scalar(select(Stat).where(Stat.post_id == post.id).order_by(Stat.collected_at.desc()).limit(1))
                 total += stat.views if stat else 0
             return total
 

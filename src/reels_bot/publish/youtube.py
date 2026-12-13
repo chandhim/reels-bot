@@ -82,9 +82,7 @@ class YouTubeClient:
             try:
                 self._creds.refresh(Request())
             except Exception as exc:
-                raise PublishError(
-                    f"YouTube token refresh failed: {type(exc).__name__}", kind="account"
-                ) from exc
+                raise PublishError(f"YouTube token refresh failed: {type(exc).__name__}", kind="account") from exc
             self.store.save(TOKEN_NAME, json.loads(self._creds.to_json()))
         return self._creds
 
@@ -154,9 +152,7 @@ class YouTubeClient:
         uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
         listing = self._wrap(
             "playlistItems.list",
-            lambda: (
-                self._yt().playlistItems().list(part="snippet", playlistId=uploads, maxResults=15).execute()
-            ),
+            lambda: self._yt().playlistItems().list(part="snippet", playlistId=uploads, maxResults=15).execute(),
         )
         for item in listing.get("items", []):
             snippet = item.get("snippet", {})

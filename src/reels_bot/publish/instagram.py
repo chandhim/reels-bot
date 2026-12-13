@@ -86,9 +86,7 @@ class InstagramClient:
     def _resumable(self, request: PublishRequest, token: str, user_id: str) -> str:
         """FR-PUB-IG-2: container with upload_type=resumable, then upload the bytes to rupload.facebook.com."""
         params = {**self._container_params(request), "upload_type": "resumable"}
-        created = self._call(
-            "media.create.resumable", "POST", f"{IG_GRAPH}/{user_id}/media", token, data=params
-        )
+        created = self._call("media.create.resumable", "POST", f"{IG_GRAPH}/{user_id}/media", token, data=params)
         container_id, upload_uri = str(created.get("id", "")), str(created.get("uri", ""))
         if not container_id or not upload_uri:
             raise PublishError("Instagram did not return a resumable upload URI", kind="temporary")
@@ -110,15 +108,11 @@ class InstagramClient:
     def _hosted(self, request: PublishRequest, token: str, user_id: str) -> tuple[str, str]:
         """FR-PUB-IG-6: public URL in a Supabase bucket, passed as video_url."""
         if self.fallback is None:
-            raise PublishError(
-                "Instagram resumable upload failed and no fallback host is configured", kind="temporary"
-            )
+            raise PublishError("Instagram resumable upload failed and no fallback host is configured", kind="temporary")
         name = f"reel-{request.video_id}-{int(time.time())}.mp4"
         public_url = self.fallback.upload(name, request.path.read_bytes())
         params = {**self._container_params(request), "video_url": public_url}
-        created = self._call(
-            "media.create.video_url", "POST", f"{IG_GRAPH}/{user_id}/media", token, data=params
-        )
+        created = self._call("media.create.video_url", "POST", f"{IG_GRAPH}/{user_id}/media", token, data=params)
         return str(created["id"]), name
 
     def _wait_finished(self, container_id: str, token: str) -> None:
@@ -164,12 +158,8 @@ class InstagramClient:
                 data={"creation_id": container_id},
             )
             media_id = str(published["id"])
-            info = self._call(
-                "media.permalink", "GET", f"{IG_GRAPH}/{media_id}", token, params={"fields": "permalink"}
-            )
-            return PublishResult(
-                media_id, str(info.get("permalink", "")), {"fallback": hosted_name is not None}
-            )
+            info = self._call("media.permalink", "GET", f"{IG_GRAPH}/{media_id}", token, params={"fields": "permalink"})
+            return PublishResult(media_id, str(info.get("permalink", "")), {"fallback": hosted_name is not None})
         finally:
             if hosted_name and self.fallback is not None:
                 try:

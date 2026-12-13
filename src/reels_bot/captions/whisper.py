@@ -21,9 +21,7 @@ class WhisperTranscriber:
         return self._model
 
     def transcribe(self, audio: Path) -> list[Word]:
-        segments, _info = self._get().transcribe(
-            str(audio), language="en", word_timestamps=True, vad_filter=False
-        )
+        segments, _info = self._get().transcribe(str(audio), language="en", word_timestamps=True, vad_filter=False)
         words: list[Word] = []
         for segment in segments:
             for w in segment.words or []:

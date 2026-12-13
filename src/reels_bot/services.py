@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any, TypeVar, cast
 
 from reels_bot.config import Settings
 from reels_bot.db.models import utcnow
@@ -45,6 +46,26 @@ class Services:
     safety_checks: bool = True  # P3: score gate, duplicate check, fact check
 
 
+T = TypeVar("T")
+
+
+class _Lazy:
+    """Builds a client on first use, so commands like `status` work without every key or package."""
+
+    def __init__(self, factory: Callable[[], Any]) -> None:
+        self._factory = factory
+        self._obj: Any = None
+
+    def __getattr__(self, name: str) -> Any:
+        if self._obj is None:
+            self._obj = self._factory()
+        return getattr(self._obj, name)
+
+
+def lazy(factory: Callable[[], T]) -> T:
+    return cast(T, _Lazy(factory))
+
+
 def build_services(settings: Settings, repo: Repo) -> Services:
     """Wire the real clients. Imports are lazy so missing optional packages only fail where used."""
     from reels_bot.broll.pexels import PexelsClient
@@ -80,11 +101,7 @@ def build_services(settings: Settings, repo: Repo) -> Services:
         from reels_bot.publish.instagram import InstagramClient
         from reels_bot.publish.meta import SupabaseStorage
 
-        fallback = (
-            SupabaseStorage(http, secrets.supabase_url, secrets.supabase_key)
-            if secrets.supabase_url
-            else None
-        )
+        fallback = SupabaseStorage(http, secrets.supabase_url, secrets.supabase_key) if secrets.supabase_url else None
         ig = InstagramClient(http, store, cfg.platforms.instagram.share_to_feed, fallback)
         publishers["instagram"] = ig
         stats["instagram"] = ig
@@ -104,12 +121,12 @@ def build_services(settings: Settings, repo: Repo) -> Services:
     return Services(
         settings=settings,
         repo=repo,
-        llm=GeminiClient(secrets.gemini_api_key, repo, cfg.gemini.max_calls_per_day),
+        llm=lazy(lambda: GeminiClient(secrets.gemini_api_key, repo, cfg.gemini.max_calls_per_day)),
         pages=PlaywrightPages(repo),
         recorder=PlaywrightRecorder(media, repo),
-        tts=KokoroTTS(cfg.voice.lang_code),
+        tts=lazy(lambda: KokoroTTS(cfg.voice.lang_code)),
         media=media,
-        stock=PexelsClient(http, secrets.pexels_api_key),
+        stock=lazy(lambda: PexelsClient(http, secrets.pexels_api_key)),
         transcriber=WhisperTranscriber(),
         renderer=RemotionRenderer(paths.remotion),
         sources=[source_map[name]() for name in cfg.ideas.sources],

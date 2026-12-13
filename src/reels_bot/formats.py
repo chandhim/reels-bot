@@ -21,22 +21,36 @@ FORMATS: dict[str, VideoFormat] = {
     "three_tools": VideoFormat(
         "three_tools", "ThreeTools", 3, "Three tools, one point each, a short recording of each."
     ),
-    "tool_vs_tool": VideoFormat(
-        "tool_vs_tool", "ToolVsTool", 2, "Two similar tools side by side on a split screen."
-    ),
+    "tool_vs_tool": VideoFormat("tool_vs_tool", "ToolVsTool", 2, "Two similar tools side by side on a split screen."),
 }
 
 DEFAULT_FORMAT = "tool_spotlight"
 
 
-def choose_format(suggested: str | None, last: str | None, enabled: list[str], available_tools: int) -> str:
-    """Pick the suggested format if allowed; never repeat the last one (FR-FMT-2)."""
+def choose_format(
+    suggested: str | None,
+    last: str | None,
+    enabled: list[str],
+    available_tools: int,
+    recent: list[str] | None = None,
+) -> str:
+    """Use the format the idea suits (FR-FMT-3), never the last one (FR-FMT-2).
+
+    When the suggestion can't be used (or was just used while another format is overdue),
+    pick the least recently used format, simplest first, so all formats keep rotating.
+    """
     allowed = [f for f in enabled if f in FORMATS and FORMATS[f].tools <= available_tools]
     if not allowed:
         return DEFAULT_FORMAT
     non_repeat = [f for f in allowed if f != last] or allowed
-    if suggested in non_repeat:
+    history = recent or []
+    window = history[-(len(allowed) - 1) :] if len(allowed) > 1 else []
+    overdue = [f for f in non_repeat if f not in window]
+    # Follow the suggestion unless it was used very recently while another format is overdue.
+    if suggested in non_repeat and (suggested not in history[-2:] or not overdue):
         return suggested
-    # Prefer single-tool formats as the fallback: they are the simplest to make well.
-    non_repeat.sort(key=lambda f: (FORMATS[f].tools, enabled.index(f)))
-    return non_repeat[0]
+
+    def last_used(fmt: str) -> int:
+        return max((i for i, f in enumerate(history) if f == fmt), default=-1)
+
+    return min(non_repeat, key=lambda f: (last_used(f), FORMATS[f].tools, enabled.index(f)))

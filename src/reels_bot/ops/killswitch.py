@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -28,20 +29,21 @@ class PauseState:
 
 
 class KillSwitch:
-    def __init__(self, repo: Repo, config: KillSwitchConfig, alerter: Alerter) -> None:
+    def __init__(
+        self, repo: Repo, config: KillSwitchConfig, alerter: Alerter, clock: Callable[[], datetime] = utcnow
+    ) -> None:
         self.repo = repo
         self.config = config
         self.alerter = alerter
+        self.clock = clock
 
     def state(self, now: datetime | None = None) -> PauseState:
         """Current pause state. Temporary pauses lift by themselves after 24 hours (FR-KILL-3)."""
-        now = now or utcnow()
+        now = now or self.clock()
         raw = self.repo.kv_get(PAUSE_KEY)
         if not raw:
             return PauseState(False)
-        state = PauseState(
-            True, raw.get("kind", ""), raw.get("reason", ""), raw.get("since", ""), raw.get("until")
-        )
+        state = PauseState(True, raw.get("kind", ""), raw.get("reason", ""), raw.get("since", ""), raw.get("until"))
         if state.until and now >= datetime.fromisoformat(state.until):
             self.repo.kv_set(PAUSE_KEY, None)
             log_event("pause_lifted", kind=state.kind, reason=state.reason, auto=True)
@@ -53,18 +55,14 @@ class KillSwitch:
 
     def pause(self, kind: str, reason: str, now: datetime | None = None) -> None:
         """FR-KILL-2..4: set the flag, log, alert. Policy/account pauses stay until `reels-bot resume`."""
-        now = now or utcnow()
+        now = now or self.clock()
         current = self.state(now)
         permanent = kind in PERMANENT_KINDS
         if current.paused and current.kind in PERMANENT_KINDS and not permanent:
             return  # never downgrade a permanent pause
         until = None if permanent else (now + timedelta(hours=TEMPORARY_PAUSE_HOURS)).isoformat()
-        self.repo.kv_set(
-            PAUSE_KEY, {"kind": kind, "reason": reason, "since": now.isoformat(), "until": until}
-        )
-        self.repo.kv_push_recent(
-            EVENTS_KEY, {"at": now.isoformat(), "kind": kind, "reason": reason}, keep=100
-        )
+        self.repo.kv_set(PAUSE_KEY, {"kind": kind, "reason": reason, "since": now.isoformat(), "until": until})
+        self.repo.kv_push_recent(EVENTS_KEY, {"at": now.isoformat(), "kind": kind, "reason": reason}, keep=100)
         log_event("publishing_paused", kind=kind, reason=reason, until=until)
         lift = "until you run `reels-bot resume`" if permanent else "for 24 hours"
         self.alerter.send(f"reels-bot paused publishing {lift}.\nReason ({kind}): {reason}")
@@ -92,11 +90,11 @@ class KillSwitch:
             self.pause("failures", f"{limit} publishes in a row failed")
 
     def check_views_drop(self, now: datetime | None = None) -> None:
-        now = now or utcnow()
+        now = now or self.clock()
         recent = self.repo.views_between(now - timedelta(days=7), now)
         before = self.repo.views_between(now - timedelta(days=14), now - timedelta(days=7))
         if before <= 0:
             return
         drop = (before - recent) / before * 100
         if drop > self.config.views_drop_pct:
-            self.pause("views_drop", f"views fell {drop:.0f}% week over week ({before} -> {recent})")
+            self.pause("views_drop", f"views fell {drop:.0f}% week over week ({before} -> {recent})", now=now)

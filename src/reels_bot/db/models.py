@@ -145,9 +145,7 @@ class Post(_Row, Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    verified: Mapped[bool] = mapped_column(
-        Boolean, default=False
-    )  # platform confirmed processing (FR-PUB-YT-5)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)  # platform confirmed processing (FR-PUB-YT-5)
     performance: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 

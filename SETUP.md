@@ -1,0 +1,145 @@
+# SETUP: one-time setup by the owner
+
+These steps need your own accounts, so they can't be automated. Do the **P1** part first (about an hour).
+After each step, run `reels-bot doctor`: it checks every item below and prints a fix for anything missing.
+
+Everything here is free. **Never link a billing account or enable a paid tier anywhere** (hard constraint C-1).
+
+---
+
+## P1: post to YouTube automatically
+
+### 1. Install the tools
+
+| Tool | How | Check |
+| --- | --- | --- |
+| Python 3.11+ | https://www.python.org/downloads/ (tick "Add to PATH") | `python --version` |
+| Node 20+ | https://nodejs.org (LTS) | `node --version` |
+| FFmpeg | `winget install Gyan.FFmpeg` | `ffmpeg -version` |
+| espeak-ng (Kokoro needs it for some words) | `winget install eSpeak-NG.eSpeak-NG`, or the `.msi` from https://github.com/espeak-ng/espeak-ng/releases | `espeak-ng --version` |
+
+Open a **new** terminal after installing so PATH updates. Then, in the repo folder:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[all,dev]"
+playwright install chromium
+cd remotion; npm install; cd ..
+copy .env.example .env
+reels-bot doctor
+```
+
+(`uv sync --all-extras` works too if you prefer uv.)
+
+### 2. YouTube channel
+
+Create a channel for the AI-tools brand on your Google account (https://www.youtube.com/create_channel).
+Verify the channel by phone (https://www.youtube.com/verify) so uploads longer than 15 minutes and custom thumbnails are allowed; Shorts work either way.
+
+### 3. Google Cloud project (no billing)
+
+1. https://console.cloud.google.com/projectcreate: create a project, e.g. `reels-bot`. **Do not link a billing account.**
+2. APIs & Services > Library: enable **YouTube Data API v3** and **YouTube Analytics API**.
+
+### 4. OAuth consent screen
+
+1. APIs & Services > OAuth consent screen (Google Auth Platform): User type **External**.
+2. App name anything; your email as support and developer contact.
+3. Audience > Test users: add your own Google account.
+4. Audience > Publishing status: **Publish app / In production**. In "Testing" mode refresh tokens expire after 7 days and the bot would stop posting.
+   When you sign in later Google shows "Google hasn't verified this app". That's expected for your own app: click *Advanced > Go to … (unsafe)*.
+
+### 5. OAuth client
+
+1. APIs & Services > Credentials > Create credentials > OAuth client ID > **Desktop app**.
+2. Download the JSON, save it as e.g. `E:\Monetizing pipeline\client_secret.json` (git-ignored).
+3. In `.env`: `YOUTUBE_CLIENT_SECRET_PATH=E:\Monetizing pipeline\client_secret.json`
+4. Run `reels-bot auth youtube` and sign in with the channel's account. The token is saved in `data/tokens/` (git-ignored, owner-only permissions).
+
+### 6. Gemini API key
+
+https://aistudio.google.com/apikey: create a key in a project **with no billing** (the free tier). Put it in `.env` as `GEMINI_API_KEY`.
+`reels-bot doctor --online` checks that the model IDs in `config.yaml` (`gemini:` section) still exist; Google renames models often, so update them there if doctor complains.
+
+### 7. Pexels and Product Hunt
+
+- Pexels: https://www.pexels.com/api/ > "Your API key" → `PEXELS_API_KEY`.
+- Product Hunt: https://www.producthunt.com/v2/oauth/applications > add an application (redirect URI `https://localhost/`) > **Create Token** (developer token) → `PRODUCT_HUNT_TOKEN`.
+- Optional: a GitHub personal access token with no scopes → `GITHUB_TOKEN` (raises the search rate limit).
+
+### 8. Music
+
+Download 15–20 tracks from the YouTube Audio Library (YouTube Studio > Audio library) filtered to **"Attribution not required"**, into `assets/music/`. The bot picks one per video at 10% volume. These files are git-ignored.
+
+### 9. Power settings
+
+- Control Panel > Power Options > Change plan settings > Change advanced power settings:
+  - Sleep > **Allow wake timers: Enable** (plugged in).
+  - Sleep > Sleep after: **Never** (plugged in), or leave it and rely on wake timers.
+- Keep the laptop plugged in.
+
+### 10. First live test (AT-7)
+
+1. Set `dry_run: false` in `config.yaml`.
+2. Step 2 of the SRS, posting an existing MP4: `reels-bot run-once --publish-now --sample path\to\any_vertical.mp4 --title "Test"`
+3. Full pipeline: `reels-bot run-once --publish-now`
+4. Check the Short on your channel: title, description with links and the disclosure line, and that it is **public**.
+   If YouTube forced it private, the API project needs YouTube's free audit (https://support.google.com/youtube/contact/yt_api_form). Meanwhile turn on Instagram/Facebook (P2).
+
+### 11. Schedule it (AT-8)
+
+From an **elevated** PowerShell in the repo folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install_tasks.ps1
+```
+
+It asks for your Windows password once (needed for "run whether user is logged on or not") and registers four tasks under `ReelsBot` in Task Scheduler: `produce` (01:00), `publish-due` (every 30 min), `collect-stats` (03:00) and `cleanup` (04:00), all with "wake the computer to run". Remove them with `-Uninstall`.
+
+Then leave it alone for 3 days and check `reels-bot status`.
+
+---
+
+## P2: Instagram and Facebook
+
+1. **Instagram professional account**: Instagram app > Settings > Account type and tools > Switch to professional (Creator or Business).
+2. **Facebook Page** for the brand: https://www.facebook.com/pages/create. Link the Instagram account to it (Page settings > Linked accounts).
+3. **Meta developer app** (https://developers.facebook.com/apps): type *Business* (or "Other > Business").
+   - Add **Instagram** > API setup with Instagram login. Copy the *Instagram app ID/secret* → `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`.
+   - Add **Facebook Login for Business** (for Pages). App settings > Basic: App ID/secret → `META_APP_ID`, `META_APP_SECRET`.
+   - In both login products add `https://localhost/` as a valid OAuth redirect URI (or set your own in `META_REDIRECT_URI`).
+   - App roles: your own Facebook account is admin; add the Instagram account as an Instagram tester and accept the invite in Instagram (Settings > Website permissions > Apps and websites > Tester invites).
+   - The app can stay in Development mode: you only post to your own accounts.
+4. **Supabase (needed for Instagram)**: with Instagram Login, Meta only accepts a public `video_url`, so the bot uploads the MP4 to a free Supabase bucket, publishes, then deletes it.
+   - https://supabase.com > New project (free plan, no card).
+   - Storage > New bucket `reels`, **Public**.
+   - Project settings > API: URL → `SUPABASE_URL`, `service_role` key → `SUPABASE_KEY` (keep it secret; it stays in `.env`).
+5. Run `reels-bot auth instagram` and `reels-bot auth facebook`. Each prints a link; sign in, then paste the full `https://localhost/?code=…` address from the browser bar back into the terminal (the page itself won't load; that's fine).
+6. In `config.yaml`, set `platforms.instagram.enabled: true` and `platforms.facebook.enabled: true`.
+
+Tokens refresh automatically; you get an alert 7 days before one expires.
+
+---
+
+## Any time
+
+- **Affiliates**: join programs for tools you'd genuinely recommend and add them to `affiliates:` in `config.yaml`, keyed by the tool's domain:
+  ```yaml
+  affiliates:
+    notion.so: "https://affiliate.notion.so/yourcode"
+  ```
+- **Alerts** (kill switch and daily summary):
+  - Telegram: message @BotFather > `/newbot` → `TELEGRAM_BOT_TOKEN`. Send your bot a message, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` to read your chat id → `TELEGRAM_CHAT_ID`. Set `alerts.channel: telegram`.
+  - Or Gmail: turn on 2-Step Verification, create an App password (https://myaccount.google.com/apppasswords) → `SMTP_USER`, `SMTP_APP_PASSWORD`, `ALERT_EMAIL_TO`. Set `alerts.channel: email`.
+- **After 14 clean days** you may set `posts_per_day: 2`; the bot only goes above 1 once there has been no kill-switch event for 14 days.
+
+## Day to day
+
+| Command | Use |
+| --- | --- |
+| `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
+| `reels-bot resume` | Lift a policy/account pause after you've checked the platform |
+| `reels-bot doctor` | Re-check setup |
+| `data/reports/<date>.md` | Weekly report |
+| `data/logs/<date>.jsonl` | Logs (14 days) |

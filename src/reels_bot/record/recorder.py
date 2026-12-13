@@ -214,9 +214,7 @@ class PlaywrightRecorder:
         log_event("recorded", url=url, duration_s=round(duration, 2), cookies=clicked)
         return RecordingResult(final, duration, timings)
 
-    def _visit_targets(
-        self, page: Any, targets: list[str], clock0: float, offset: float
-    ) -> list[PointTiming]:
+    def _visit_targets(self, page: Any, targets: list[str], clock0: float, offset: float) -> list[PointTiming]:
         timings: list[PointTiming] = []
         hold_ms = int(HOLD_S * 1000)
         for index, target in enumerate(targets):

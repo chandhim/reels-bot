@@ -102,9 +102,7 @@ def build_timeline(
     if hook_src:
         shots.append(Shot("broll", 0.0, hook_end, [Layer(hook_src, 0.0)], text=hook_text))
     else:
-        shots.append(
-            Shot("recording", 0.0, hook_end, [_layer(recordings[0], None, hook_end)], text=hook_text)
-        )
+        shots.append(Shot("recording", 0.0, hook_end, [_layer(recordings[0], None, hook_end)], text=hook_text))
 
     by_tool = {r.tool_index: r for r in recordings}
     point_starts = [hook_end, segments[2].start_s, segments[3].start_s]
@@ -116,9 +114,7 @@ def build_timeline(
         if fmt == "tool_vs_tool" and len(recordings) >= 2:
             layers = [_layer(by_tool.get(t, recordings[0]), i, end - start) for t in (0, 1)]
             active = point_tools[i] if i < 2 else None
-            shots.append(
-                Shot("split", start, end, layers, text=on_screen[i], point_index=i, active_layer=active)
-            )
+            shots.append(Shot("split", start, end, layers, text=on_screen[i], point_index=i, active_layer=active))
         else:
             rec = by_tool.get(point_tools[i], recordings[0])
             shots.append(
@@ -138,7 +134,5 @@ def build_timeline(
         shots.append(Shot("broll", cta_start, total, [Layer(cta_src, 0.0)], text=cta_text))
     else:
         last = by_tool.get(point_tools[-1], recordings[0])
-        shots.append(
-            Shot("recording", cta_start, total, [_layer(last, None, total - cta_start)], text=cta_text)
-        )
+        shots.append(Shot("recording", cta_start, total, [_layer(last, None, total - cta_start)], text=cta_text))
     return Timeline(round(total, 3), shots)

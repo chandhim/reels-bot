@@ -91,9 +91,7 @@ class Producer:
                 last_error=error,
                 reject_reason=f"failed {attempts} times; last error: {error}",
             )
-        return self.repo.transition(
-            video.id, VideoState.FAILED, error[:500], attempts=attempts, last_error=error
-        )
+        return self.repo.transition(video.id, VideoState.FAILED, error[:500], attempts=attempts, last_error=error)
 
     def resume_unfinished(self) -> list[Video]:
         """Retry failed videos from their last finished state and continue interrupted ones."""
@@ -140,16 +138,18 @@ class Producer:
         log_event("produce_done", made=made, needed=need, tried=tries)
         return results
 
-    def _last_format(self) -> str | None:
-        for video in self.repo.recent_videos(20):
-            if video.state != VideoState.REJECTED.value:
-                return video.format
-        return None
+    def _recent_formats(self) -> list[str]:
+        """Formats of recent non-rejected videos, oldest first."""
+        videos = [v for v in self.repo.recent_videos(20) if v.state != VideoState.REJECTED.value]
+        return [v.format for v in reversed(videos)]
 
     def _create_video(self, ranked: list[int]) -> Video:
         """Take the best idea (and extra ideas for multi-tool formats); never repeat the last format."""
         lead = self.repo.get_idea(ranked[0])
-        fmt = choose_format(lead.suggested_format, self._last_format(), list(self.cfg.formats), len(ranked))
+        recent = self._recent_formats()
+        fmt = choose_format(
+            lead.suggested_format, recent[-1] if recent else None, list(self.cfg.formats), len(ranked), recent
+        )
         chosen = ranked[: FORMATS[fmt].tools]
         del ranked[: len(chosen)]
         tools = []
@@ -229,9 +229,7 @@ class Producer:
         has_aff = self.has_affiliate(video)
         examples = learn.best_examples(self.repo)
         try:
-            script = self.writer.write(
-                pages, video.format, examples=examples, feedback=feedback, has_affiliate=has_aff
-            )
+            script = self.writer.write(pages, video.format, examples=examples, feedback=feedback, has_affiliate=has_aff)
             if self.s.safety_checks:
                 script = self._fact_check(pages, video, script, examples, has_aff, feedback)
         except ScriptRejected as exc:
@@ -267,9 +265,7 @@ class Producer:
         """FR-FACT-1/2: one rewrite without unsupported sentences, then reject."""
         page_text = "\n\n".join(p.page_text for p in pages)
         model = self.cfg.gemini.text_model
-        bad = unsupported(
-            check_facts(self.s.llm, model, page_text, split_sentences(" ".join(script.segments()[:-1])))
-        )
+        bad = unsupported(check_facts(self.s.llm, model, page_text, split_sentences(" ".join(script.segments()[:-1]))))
         if not bad:
             return script
         note = "Remove these claims, they are not on the page:\n" + "\n".join(f"- {b.sentence}" for b in bad)
@@ -280,9 +276,7 @@ class Producer:
             has_affiliate=has_aff,
             feedback="\n".join(x for x in (feedback, note) if x),
         )
-        bad = unsupported(
-            check_facts(self.s.llm, model, page_text, split_sentences(" ".join(script.segments()[:-1])))
-        )
+        bad = unsupported(check_facts(self.s.llm, model, page_text, split_sentences(" ".join(script.segments()[:-1]))))
         if bad:
             raise Reject("unsupported claim after rewrite: " + bad[0].sentence[:200])
         return script
@@ -430,9 +424,7 @@ class Producer:
         problems = checks.probe_problems(self.s.media.probe(final), q)
         problems += checks.silence_problems(self.s.media.silences(voice, checks.MAX_SILENCE_S, -40.0))
         problems += checks.silence_problems(self.s.media.silences(final, checks.MAX_SILENCE_S, -50.0))
-        captions = json.loads(
-            Path(self.repo.assets(video.id, "captions")[-1].path).read_text(encoding="utf-8")
-        )
+        captions = json.loads(Path(self.repo.assets(video.id, "captions")[-1].path).read_text(encoding="utf-8"))
         transcript = " ".join(Word(**w).text for w in captions)
         problems += checks.transcript_problems(transcript, script.narration_text())
         caption = self.caption_for(video)
@@ -479,8 +471,6 @@ class Producer:
 
     def _queue(self, video: Video) -> VideoState:
         taken = {v.slot_at for v in self.repo.videos_in([VideoState.QUEUED]) if v.slot_at}
-        slot = next_free_slot(
-            self.s.now(), taken, self.cfg.slots, self.cfg.audience_timezone, self.posts_per_day
-        )
+        slot = next_free_slot(self.s.now(), taken, self.cfg.slots, self.cfg.audience_timezone, self.posts_per_day)
         self.repo.update_video(video.id, slot_at=slot)
         return VideoState.QUEUED

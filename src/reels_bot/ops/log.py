@@ -124,9 +124,7 @@ class CallRecord:
 
 
 @contextmanager
-def external_call(
-    repo: Repo | None, service: str, name: str, daily_limit: int | None = None
-) -> Iterator[CallRecord]:
+def external_call(repo: Repo | None, service: str, name: str, daily_limit: int | None = None) -> Iterator[CallRecord]:
     """Count and log one external call: name, duration, status (FR-LOG-2)."""
     if repo is not None and daily_limit is not None and repo.usage_calls(service) >= daily_limit:
         log_event("quota_guard", logging.WARNING, service=service, call=name, limit=daily_limit)

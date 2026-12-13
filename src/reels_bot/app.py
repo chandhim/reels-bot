@@ -39,16 +39,14 @@ class App:
         self.s = services
         self.repo = services.repo
         self.cfg = services.settings.config
-        self.killswitch = KillSwitch(self.repo, self.cfg.killswitch, services.alerter)
+        self.killswitch = KillSwitch(self.repo, self.cfg.killswitch, services.alerter, services.now)
         self.producer = Producer(services, self.killswitch, self.posts_per_day())
         self.publisher = PublishService(services, self.producer, self.killswitch)
 
     def posts_per_day(self) -> int:
         first = self.repo.recent_posts(1_000_000)
         first_at = first[-1].posted_at if first else None
-        return effective_posts_per_day(
-            self.cfg.posts_per_day, self.killswitch.last_event_at(), first_at, self.s.now()
-        )
+        return effective_posts_per_day(self.cfg.posts_per_day, self.killswitch.last_event_at(), first_at, self.s.now())
 
     # -------------------------------------------------------------- commands
     def produce(self, count: int | None = None) -> list[Video]:
@@ -148,9 +146,7 @@ class App:
         """FR-ALERT-2: posts made, rejects, pause status."""
         since = self.s.now() - timedelta(days=1)
         posts = [p for p in self.repo.recent_posts(100) if p.posted_at and p.posted_at >= since]
-        rejects = [
-            v for v in self.repo.recent_videos(100, [VideoState.REJECTED.value]) if v.updated_at >= since
-        ]
+        rejects = [v for v in self.repo.recent_videos(100, [VideoState.REJECTED.value]) if v.updated_at >= since]
         state = self.killswitch.state()
         lines = [
             "reels-bot daily summary",
@@ -189,9 +185,7 @@ class App:
                 VideoState.FAILED,
             ]
         )
-        rejects = [
-            (v.id, v.reject_reason or "") for v in self.repo.recent_videos(5, [VideoState.REJECTED.value])
-        ]
+        rejects = [(v.id, v.reject_reason or "") for v in self.repo.recent_videos(5, [VideoState.REJECTED.value])]
         return StatusReport(
             queue=self.repo.videos_in([VideoState.QUEUED]),
             in_progress=in_progress,

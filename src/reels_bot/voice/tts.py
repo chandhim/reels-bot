@@ -69,9 +69,7 @@ def make_voiceover(tts: TTS, media: Media, segments: list[str], voice: str, out_
         seg_path = out_dir / f"seg_{i}.wav"
         duration = tts.synthesize(text, voice, seg_path)
         timings.append(
-            SegmentTiming(
-                i, segment_kind(i, len(segments)), text, round(cursor, 3), round(cursor + duration, 3)
-            )
+            SegmentTiming(i, segment_kind(i, len(segments)), text, round(cursor, 3), round(cursor + duration, 3))
         )
         parts.append(seg_path)
         cursor += duration

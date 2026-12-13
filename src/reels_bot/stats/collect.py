@@ -17,11 +17,7 @@ def collect_stats(repo: Repo, sources: dict[str, StatsSource], now: datetime | N
     now = now or utcnow()
     collected = 0
     for post in repo.recent_posts(500, status="posted"):
-        if (
-            post.posted_at is None
-            or post.remote_id is None
-            or post.posted_at < now - timedelta(days=LOOKBACK_DAYS)
-        ):
+        if post.posted_at is None or post.remote_id is None or post.posted_at < now - timedelta(days=LOOKBACK_DAYS):
             continue
         source = sources.get(post.platform)
         if source is None:

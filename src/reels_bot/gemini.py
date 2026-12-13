@@ -63,9 +63,7 @@ class GeminiClient:
                 self.sleep(backoff_delay(attempt, base=4.0))
                 attempt += 1
 
-    def generate_json(
-        self, model: str, prompt: str, schema: dict[str, Any], images: list[bytes] | None = None
-    ) -> Any:
+    def generate_json(self, model: str, prompt: str, schema: dict[str, Any], images: list[bytes] | None = None) -> Any:
         from google.genai import types
 
         contents: list[Any] = [prompt]
@@ -81,9 +79,7 @@ class GeminiClient:
         return parse_json_text(response.text or "")
 
     def embed(self, model: str, text: str) -> list[float]:
-        response = self._call(
-            f"embed:{model}", lambda: self._client.models.embed_content(model=model, contents=text)
-        )
+        response = self._call(f"embed:{model}", lambda: self._client.models.embed_content(model=model, contents=text))
         return [float(v) for v in response.embeddings[0].values]
 
     def list_models(self) -> list[str]:
