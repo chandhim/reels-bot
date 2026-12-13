@@ -10,13 +10,15 @@ import httpx
 import pytest
 
 from reels_bot.broll.pexels import pick_clips
+from reels_bot.broll.pixabay import PixabayClient
+from reels_bot.broll.stock import MultiStock, NoStockSource
 from reels_bot.config import ConfigError, load_app_config, load_settings
 from reels_bot.db.models import VideoState
 from reels_bot.formats import choose_format
 from reels_bot.http import HttpClient, HttpError
 from reels_bot.ideas.score import IdeaService, affiliate_for
 from reels_bot.ideas.sources import GitHubSource, HackerNewsSource, ProductHuntSource, clean_show_hn_title, domain_of
-from reels_bot.interfaces import PageSnapshot, PointTiming, PublishError
+from reels_bot.interfaces import PageSnapshot, PointTiming, PublishError, StockClip
 from reels_bot.ops.killswitch import KillSwitch
 from reels_bot.ops.log import prune_logs, scrub
 from reels_bot.ops.meta_auth import code_from_redirect, refresh_meta_tokens
@@ -326,8 +328,8 @@ def test_voice_rotation_never_three_in_a_row() -> None:
 def test_pick_clips_never_reuses_recent_ids() -> None:
     stock = FakeStock()
     first = pick_clips(stock, ["a", "b"], set())
-    second = pick_clips(stock, ["a", "b"], {c.clip_id for c in first})
-    assert len(first) == 2 and not {c.clip_id for c in first} & {c.clip_id for c in second}
+    second = pick_clips(stock, ["a", "b"], {c.key for c in first})
+    assert len(first) == 2 and not {c.key for c in first} & {c.key for c in second}
 
 
 def test_music_not_used_in_last_5(tmp_path: Path) -> None:
@@ -339,8 +341,65 @@ def test_music_not_used_in_last_5(tmp_path: Path) -> None:
 
 
 def test_broll_credit_in_caption() -> None:
-    caption = build_caption("Hi", ["#ai"], ["https://t.test"], True, ["Jane"])
-    assert "Links may earn me a commission." in caption and "Stock video: Pexels (Jane)" in caption
+    caption = build_caption("Hi", ["#ai"], ["https://t.test"], True, [("Jane", "pexels"), ("Bob", "pixabay")])
+    assert "Links may earn me a commission." in caption
+    assert "Stock video: Jane (Pexels), Bob (Pixabay)" in caption
+
+
+PIXABAY_HIT = {
+    "id": 125,
+    "pageURL": "https://pixabay.com/videos/id-125/",
+    "duration": 9,
+    "user": "Bob",
+    "videos": {
+        "large": {"url": "https://cdn.pixabay.test/125_large.mp4", "width": 3840, "height": 2160},
+        "medium": {"url": "https://cdn.pixabay.test/125_medium.mp4", "width": 1920, "height": 1080},
+        "small": {"url": "https://cdn.pixabay.test/125_small.mp4", "width": 1280, "height": 720},
+    },
+}
+
+
+def test_pixabay_search_picks_4k_file_and_tags_source() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        low = {**PIXABAY_HIT, "id": 126, "videos": {"medium": PIXABAY_HIT["videos"]["medium"]}}  # type: ignore[index]
+        return httpx.Response(200, json={"total": 2, "hits": [PIXABAY_HIT, low]})
+
+    client = PixabayClient(HttpClient(transport=httpx.MockTransport(handler)), "k")
+    clips = client.search("laptop typing")
+    assert seen[0].url.params["q"] == "laptop typing" and seen[0].url.params["safesearch"] == "true"
+    assert len(clips) == 1, "a clip with no file at least 1280 px tall is skipped"
+    clip = clips[0]
+    assert (clip.source, clip.key, clip.height) == ("pixabay", "pixabay:125", 2160)
+    assert clip.download_url.endswith("125_large.mp4") and clip.creator == "Bob"
+
+
+def test_pixabay_needs_key() -> None:
+    with pytest.raises(RuntimeError, match="PIXABAY_API_KEY"):
+        PixabayClient(HttpClient(), "")
+
+
+class _BrokenStock:
+    def search(self, query: str) -> list[StockClip]:
+        raise RuntimeError("down")
+
+    def download(self, clip: StockClip, dst: Path) -> None:
+        raise AssertionError("not used")
+
+
+def test_multistock_skips_a_failing_site_and_downloads_from_the_right_one(tmp_path: Path) -> None:
+    good = FakeStock()
+    multi = MultiStock({"pixabay": _BrokenStock, "pexels": lambda: good})
+    clips = multi.search("desk")
+    assert clips and all(c.source == "pexels" for c in clips)
+    multi.download(clips[0], tmp_path / "a.mp4")
+    assert good.downloads == [clips[0].clip_id]
+    with pytest.raises(RuntimeError, match="All stock video sites failed"):
+        MultiStock({"pixabay": _BrokenStock}).search("desk")
+    with pytest.raises(NoStockSource):
+        MultiStock({})
 
 
 # ------------------------------------------------------------------ render timeline (FR-RND-3)

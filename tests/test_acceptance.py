@@ -48,7 +48,7 @@ def test_at1_full_pipeline_with_fakes(env: Env) -> None:
     assert posted is not None and posted.state == VideoState.POSTED.value
     upload = env.publishers["youtube"].uploads[0]
     assert upload.title.endswith("#Shorts")
-    assert "Stock video: Pexels" in upload.description
+    assert "Stock video: Jane Doe (Pexels)" in upload.description
     assert f"utm_content={video.id}" in upload.description  # FR-STAT-4
 
 

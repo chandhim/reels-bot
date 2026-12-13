@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from reels_bot.qa.checks import DISCLOSURE
 
-PEXELS_CREDIT = "Stock video: Pexels"
+SITE_NAMES = {"pexels": "Pexels", "pixabay": "Pixabay"}
 
 
 def with_utm(url: str, video_id: int, platform: str = "shorts") -> str:
@@ -24,7 +24,7 @@ def build_caption(
     hashtags: list[str],
     links: list[str],
     has_affiliate: bool,
-    credits: list[str],
+    credits: list[tuple[str, str]],
 ) -> str:
     """Caption body used for every platform. Adds disclosure when there is an affiliate link (NFR-7)."""
     lines = [caption.strip()]
@@ -32,10 +32,15 @@ def build_caption(
         lines.append(f"🔗 {link}")
     if has_affiliate:
         lines.append(DISCLOSURE)
-    if credits:
-        lines.append(PEXELS_CREDIT + " (" + ", ".join(credits) + ")")
+    lines.append(credit_line(credits))
     lines.append(" ".join(hashtags))
     return "\n\n".join(line for line in lines if line)
+
+
+def credit_line(credits: list[tuple[str, str]]) -> str:
+    """'Stock video: Jane (Pexels), Bob (Pixabay)' from (creator, site) pairs (FR-BRL-3)."""
+    parts = [f"{creator} ({SITE_NAMES.get(site, site.title())})" for creator, site in credits if creator]
+    return "Stock video: " + ", ".join(parts) if parts else ""
 
 
 def youtube_title(title: str) -> str:

@@ -150,6 +150,7 @@ class Secrets(BaseSettings):
 
     gemini_api_key: str = ""
     pexels_api_key: str = ""
+    pixabay_api_key: str = ""
     product_hunt_token: str = ""
     github_token: str = ""
     youtube_client_secret_path: str = ""
@@ -259,7 +260,7 @@ def load_settings(root: Path, config_path: Path | None = None) -> Settings:
     return Settings(config=config, secrets=secrets, paths=Paths(root))
 
 
-REQUIRED_SECRETS_P1 = ("gemini_api_key", "pexels_api_key", "youtube_client_secret_path")
+REQUIRED_SECRETS_P1 = ("gemini_api_key", "youtube_client_secret_path")  # plus one stock key: Pixabay or Pexels
 
 
 def missing_secrets(secrets: Secrets, names: tuple[str, ...] = REQUIRED_SECRETS_P1) -> list[str]:

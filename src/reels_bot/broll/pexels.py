@@ -57,6 +57,7 @@ class PexelsClient:
                     height=int(best.get("height") or 0),
                     duration_s=float(video.get("duration") or 0),
                     download_url=str(best.get("link", "")),
+                    source="pexels",
                 )
             )
         return clips
@@ -66,20 +67,20 @@ class PexelsClient:
         dst.write_bytes(response.content)
 
 
-def pick_clips(stock: StockVideo, queries: list[str], used_ids: set[int], want: int = 2) -> list[StockClip]:
+def pick_clips(stock: StockVideo, queries: list[str], used_keys: set[str], want: int = 2) -> list[StockClip]:
     """Best portrait clips >= 4 s, never one used in the last 30 videos (FR-BRL-1, FR-BRL-2)."""
     chosen: list[StockClip] = []
-    taken = set(used_ids)
+    taken = set(used_keys)
     for round_index in range(want):
         for query in queries[round_index:] + queries[:round_index]:
             candidates = [
                 c
                 for c in stock.search(query)
-                if c.clip_id not in taken and c.duration_s >= MIN_DURATION_S and c.height >= MIN_HEIGHT
+                if c.key not in taken and c.duration_s >= MIN_DURATION_S and c.height >= MIN_HEIGHT
             ]
             if candidates:
                 best = max(candidates, key=lambda c: (c.height, -abs(c.duration_s - 8)))
                 chosen.append(best)
-                taken.add(best.clip_id)
+                taken.add(best.key)
                 break
     return chosen

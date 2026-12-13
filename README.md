@@ -6,7 +6,7 @@ Each video shows a **real screen recording** of the tool's site, narrated by a l
 
 ```
 ideas (HN, Product Hunt, GitHub) → score (Gemini) → script (Gemini) → record (Playwright)
-  → voice (Kokoro) → b-roll (Pexels) → captions (faster-whisper) → render (Remotion)
+  → voice (Kokoro) → b-roll (Pixabay / Pexels) → captions (faster-whisper) → render (Remotion)
   → QA + score gate + duplicate check + fact check → queue → publish (YouTube / IG / FB)
   → stats → learning
 ```

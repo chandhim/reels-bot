@@ -77,7 +77,7 @@ class YouTubeClient:
             data = self.store.load(TOKEN_NAME)
             if not data:
                 raise PublishError("YouTube is not signed in; run `reels-bot auth youtube`", kind="account")
-            self._creds = Credentials.from_authorized_user_info(data, SCOPES)
+            self._creds = Credentials.from_authorized_user_info(data, SCOPES)  # type: ignore[no-untyped-call]
         if not self._creds.valid:
             try:
                 self._creds.refresh(Request())

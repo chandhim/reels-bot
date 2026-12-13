@@ -69,6 +69,8 @@ def lazy(factory: Callable[[], T]) -> T:
 def build_services(settings: Settings, repo: Repo) -> Services:
     """Wire the real clients. Imports are lazy so missing optional packages only fail where used."""
     from reels_bot.broll.pexels import PexelsClient
+    from reels_bot.broll.pixabay import PixabayClient
+    from reels_bot.broll.stock import MultiStock
     from reels_bot.captions.whisper import WhisperTranscriber
     from reels_bot.gemini import GeminiClient
     from reels_bot.http import HttpClient
@@ -89,6 +91,11 @@ def build_services(settings: Settings, repo: Repo) -> Services:
         "producthunt": lambda: ProductHuntSource(http, secrets.product_hunt_token),
         "github": lambda: GitHubSource(http, secrets.github_token),
     }
+    stock_sites: dict[str, Callable[[], StockVideo]] = {}
+    if secrets.pixabay_api_key:
+        stock_sites["pixabay"] = lambda: PixabayClient(http, secrets.pixabay_api_key)
+    if secrets.pexels_api_key:
+        stock_sites["pexels"] = lambda: PexelsClient(http, secrets.pexels_api_key)
     publishers: dict[str, Publisher] = {}
     stats: dict[str, StatsSource] = {}
     if cfg.platforms.youtube.enabled:
@@ -126,7 +133,7 @@ def build_services(settings: Settings, repo: Repo) -> Services:
         recorder=PlaywrightRecorder(media, repo),
         tts=lazy(lambda: KokoroTTS(cfg.voice.lang_code)),
         media=media,
-        stock=lazy(lambda: PexelsClient(http, secrets.pexels_api_key)),
+        stock=lazy(lambda: MultiStock(stock_sites)),
         transcriber=WhisperTranscriber(),
         renderer=RemotionRenderer(paths.remotion),
         sources=[source_map[name]() for name in cfg.ideas.sources],

@@ -64,6 +64,12 @@ class StockClip:
     height: int
     duration_s: float
     download_url: str
+    source: str = "pexels"
+
+    @property
+    def key(self) -> str:
+        """Unique across stock sites, so ids from Pexels and Pixabay never clash."""
+        return f"{self.source}:{self.clip_id}"
 
 
 @dataclass(frozen=True)

@@ -39,10 +39,10 @@ def _version(cmd: list[str]) -> str | None:
 def check_tools() -> list[Check]:
     checks = [
         Check(
-            "Python 3.11+",
-            sys.version_info >= (3, 11),
+            "Python 3.11 or 3.12",
+            (3, 11) <= sys.version_info < (3, 13),
             sys.version.split()[0],
-            "Install Python 3.11 or newer.",
+            "Kokoro TTS needs Python 3.11 or 3.12: winget install Python.Python.3.12, then rebuild .venv.",
         )
     ]
     node = _version(["node", "--version"])
@@ -118,10 +118,10 @@ def check_settings(settings: Settings) -> list[Check]:
             "Create a key in Google AI Studio (no billing) and put it in .env.",
         ),
         Check(
-            "PEXELS_API_KEY",
-            bool(s.pexels_api_key),
-            "",
-            "Get a free key at pexels.com/api and put it in .env.",
+            "Stock video key (PIXABAY_API_KEY or PEXELS_API_KEY)",
+            bool(s.pixabay_api_key or s.pexels_api_key),
+            ", ".join(n for n, k in (("Pixabay", s.pixabay_api_key), ("Pexels", s.pexels_api_key)) if k),
+            "Sign up free at pixabay.com, copy the key shown on pixabay.com/api/docs/ and set PIXABAY_API_KEY in .env.",
         ),
         Check(
             "PRODUCT_HUNT_TOKEN",

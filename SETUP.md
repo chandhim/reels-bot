@@ -13,7 +13,7 @@ Everything here is free. **Never link a billing account or enable a paid tier an
 
 | Tool | How | Check |
 | --- | --- | --- |
-| Python 3.11+ | https://www.python.org/downloads/ (tick "Add to PATH") | `python --version` |
+| Python 3.11 or 3.12 (Kokoro TTS does not support 3.13+ yet) | `winget install Python.Python.3.12` | `py -3.12 --version` |
 | Node 20+ | https://nodejs.org (LTS) | `node --version` |
 | FFmpeg | `winget install Gyan.FFmpeg` | `ffmpeg -version` |
 | espeak-ng (Kokoro needs it for some words) | `winget install eSpeak-NG.eSpeak-NG`, or the `.msi` from https://github.com/espeak-ng/espeak-ng/releases | `espeak-ng --version` |
@@ -21,7 +21,7 @@ Everything here is free. **Never link a billing account or enable a paid tier an
 Open a **new** terminal after installing so PATH updates. Then, in the repo folder:
 
 ```powershell
-python -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[all,dev]"
 playwright install chromium
@@ -62,9 +62,10 @@ Verify the channel by phone (https://www.youtube.com/verify) so uploads longer t
 https://aistudio.google.com/apikey: create a key in a project **with no billing** (the free tier). Put it in `.env` as `GEMINI_API_KEY`.
 `reels-bot doctor --online` checks that the model IDs in `config.yaml` (`gemini:` section) still exist; Google renames models often, so update them there if doctor complains.
 
-### 7. Pexels and Product Hunt
+### 7. Stock video (Pixabay) and Product Hunt
 
-- Pexels: https://www.pexels.com/api/ > "Your API key" → `PEXELS_API_KEY`.
+- Pixabay: sign up free at https://pixabay.com/accounts/register/, then open https://pixabay.com/api/docs/ while logged in. Your key is shown in green next to `key` under "Parameters" → `PIXABAY_API_KEY`.
+- Pexels (optional): if you already have a key from https://www.pexels.com/api/, set `PEXELS_API_KEY` too and the bot searches both. Pexels is not issuing new keys at the moment.
 - Product Hunt: https://www.producthunt.com/v2/oauth/applications > add an application (redirect URI `https://localhost/`) > **Create Token** (developer token) → `PRODUCT_HUNT_TOKEN`.
 - Optional: a GitHub personal access token with no scopes → `GITHUB_TOKEN` (raises the search rate limit).
 

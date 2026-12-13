@@ -12,10 +12,12 @@ from reels_bot.ops.log import external_call, log_event
 from reels_bot.record.detect import blocked_reason
 
 if TYPE_CHECKING:
+    from playwright._impl._api_structures import RecordVideoSize, ViewportSize
+
     from reels_bot.db.repo import Repo
 
-VIEWPORT = {"width": 540, "height": 960}  # portrait; scaled 2x to 1080x1920
-VIDEO_SIZE = {"width": 1080, "height": 1920}
+VIEWPORT: ViewportSize = {"width": 540, "height": 960}  # portrait; scaled 2x to 1080x1920
+VIDEO_SIZE: RecordVideoSize = {"width": 1080, "height": 1920}
 NAV_TIMEOUT_MS = 30_000
 MIN_RECORDING_S = 20.0
 MAX_RECORDING_S = 35.0

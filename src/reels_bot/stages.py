@@ -201,13 +201,14 @@ class Producer:
 
     def caption_for(self, video: Video) -> str:
         script = self.script_of(video)
-        credits = [json.loads(a.meta_json).get("creator", "") for a in self.repo.assets(video.id, "broll")]
+        metas = [json.loads(a.meta_json) for a in self.repo.assets(video.id, "broll")]
+        credits = [(str(m.get("creator", "")), str(m.get("source", "pexels"))) for m in metas]
         return build_caption(
             script.caption,
             script.hashtags,
             self.links_for(video),
             self.has_affiliate(video),
-            [c for c in credits if c],
+            [c for c in credits if c[0]],
         )
 
     # ------------------------------------------------------------------ stages
@@ -331,7 +332,11 @@ class Producer:
     def _broll(self, video: Video) -> VideoState:
         script = self.script_of(video)
         self.repo.delete_assets(video.id, "broll")
-        used = {int(m["clip_id"]) for m in self.repo.recent_asset_meta("broll", 30) if "clip_id" in m}
+        used = {
+            str(m.get("key") or f"pexels:{m['clip_id']}")
+            for m in self.repo.recent_asset_meta("broll", 30)
+            if "clip_id" in m
+        }
         clips = pick_clips(self.s.stock, script.broll_queries, used, want=2)
         work = self.work(video)
         for i, clip in enumerate(clips):
@@ -345,7 +350,13 @@ class Producer:
                 "broll",
                 final,
                 min(clip.duration_s, BROLL_MAX_S),
-                {"clip_id": clip.clip_id, "url": clip.url, "creator": clip.creator},
+                {
+                    "clip_id": clip.clip_id,
+                    "key": clip.key,
+                    "source": clip.source,
+                    "url": clip.url,
+                    "creator": clip.creator,
+                },
             )
         if not clips:
             log_event("broll_missing", video_id=video.id)
