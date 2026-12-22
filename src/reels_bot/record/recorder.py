@@ -16,8 +16,10 @@ if TYPE_CHECKING:
 
     from reels_bot.db.repo import Repo
 
-VIEWPORT: ViewportSize = {"width": 540, "height": 960}  # portrait; scaled 2x to 1080x1920
-VIDEO_SIZE: RecordVideoSize = {"width": 1080, "height": 1920}
+VIEWPORT: ViewportSize = {"width": 540, "height": 960}  # portrait, a phone-like layout
+# Playwright records in CSS pixels and never scales up, so the video must match the viewport;
+# media.to_vertical then upscales it 2x to 1080x1920.
+VIDEO_SIZE: RecordVideoSize = {"width": 540, "height": 960}
 NAV_TIMEOUT_MS = 30_000
 MIN_RECORDING_S = 20.0
 MAX_RECORDING_S = 35.0
@@ -156,6 +158,19 @@ class PlaywrightPages:
                 browser.close()
 
 
+def recording_context_options(raw_dir: Path) -> dict[str, Any]:
+    """Browser context for recording. bypass_csp only lets our own highlight <style> apply on sites whose
+    Content Security Policy forbids inline styles; it does not touch bot checks (FR-REC-4)."""
+    return {
+        "viewport": VIEWPORT,
+        "device_scale_factor": 2,
+        "locale": "en-US",
+        "record_video_dir": str(raw_dir),
+        "record_video_size": VIDEO_SIZE,
+        "bypass_csp": True,
+    }
+
+
 class PlaywrightRecorder:
     """Recorder: scrolls to each target, highlights it, and records the screen (FR-REC-1..5)."""
 
@@ -172,13 +187,7 @@ class PlaywrightRecorder:
         with external_call(self.repo, "playwright", "record") as rec, sync_playwright() as pw:
             browser = pw.chromium.launch()
             try:
-                context = browser.new_context(
-                    viewport=VIEWPORT,
-                    device_scale_factor=2,
-                    locale="en-US",
-                    record_video_dir=str(raw_dir),
-                    record_video_size=VIDEO_SIZE,
-                )
+                context = browser.new_context(**recording_context_options(raw_dir))
                 page = context.new_page()
                 clock0 = time.monotonic()
                 response = page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)

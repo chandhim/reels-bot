@@ -13,13 +13,13 @@ Rules:
 1. Every claim must be found in the PAGE TEXT. Do not add facts, numbers, users, awards or comparisons that are not there.
 2. Do not mention any price unless that exact price appears in the PAGE TEXT.
 3. Never use these words or phrases: {{banned_words}}.
-4. "hook": at most 12 words, a plain, curiosity-driven opening line.
+4. "hook": at most 12 words (aim for 8), a plain, curiosity-driven opening line.
 5. "points": exactly 3. For each:
-   - "on_screen_text": at most 6 words.
+   - "on_screen_text": at most 6 words (aim for 3 or 4).
    - "narration": one or two plain sentences.
    - "scroll_target": a heading or short phrase (3-8 words) COPIED EXACTLY, character for character, from the PAGE TEXT, so a browser can find it and scroll to it.
 6. "cta": one short sentence asking viewers to follow for a new AI tool every day.{{cta_extra}}
-7. Total spoken words in hook + all point narrations + cta must be between 75 and 110.
+7. Total spoken words in hook + all point narrations + cta must be between 75 and 110: aim for about 90 (hook about 8, each point narration about 22, cta about 10). Count the words before answering.
 8. "title": at most 70 characters, no hashtags, no clickbait.
 9. "caption": at most 300 characters, plain and helpful.{{caption_extra}}
 10. "hashtags": 3 to 5, each starting with #.

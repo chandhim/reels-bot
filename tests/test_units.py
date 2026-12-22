@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -715,3 +717,113 @@ def test_failed_stage_retries_then_rejects(env: Env) -> None:
     bot.produce(count=0)
     video = bot.produce(count=0)[-1]
     assert video.state == VideoState.REJECTED.value and "failed 3 times" in (video.reject_reason or "")
+
+
+# ---------------------------------------------------------------- captions
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_decode_audio_returns_16k_mono_float32(tmp_path: Path) -> None:
+    np = pytest.importorskip("numpy")
+    from reels_bot.captions.whisper import SAMPLE_RATE, decode_audio
+
+    # Arrange: 0.5 s stereo tone at 44.1 kHz (the decoder must resample and downmix)
+    wav = tmp_path / "tone.wav"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.5:sample_rate=44100",
+            "-ac",
+            "2",
+            str(wav),
+        ],
+        check=True,
+    )
+
+    # Act
+    samples = decode_audio(wav)
+
+    # Assert
+    assert samples.dtype == np.float32 and samples.ndim == 1
+    assert abs(len(samples) - SAMPLE_RATE // 2) < 200
+    assert 0.05 < float(np.abs(samples).max()) <= 1.0
+
+
+def test_transcriber_passes_decoded_samples_not_a_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from reels_bot.captions import whisper
+
+    received: list[object] = []
+
+    class FakeModel:
+        def transcribe(self, audio: object, **_kw: object) -> tuple[list[object], None]:
+            received.append(audio)
+            word = SimpleNamespace(word=" Hello", start=0.1234, end=0.5)
+            return [SimpleNamespace(words=[word])], None
+
+    monkeypatch.setattr(whisper, "decode_audio", lambda path: f"samples:{path.name}")
+    transcriber = whisper.WhisperTranscriber()
+    transcriber._model = FakeModel()
+
+    words = transcriber.transcribe(tmp_path / "voice.wav")
+
+    assert received == ["samples:voice.wav"]
+    assert [(w.text, w.start_s, w.end_s) for w in words] == [("Hello", 0.123, 0.5)]
+
+
+# ---------------------------------------------------------------- recording size
+def test_recording_size_matches_viewport_so_the_page_fills_the_frame() -> None:
+    # Playwright records in CSS pixels and only scales down: a video size larger than the
+    # viewport leaves the page in the top-left corner with grey padding around it.
+    from reels_bot.record.recorder import VIDEO_SIZE, VIEWPORT
+
+    assert VIDEO_SIZE == VIEWPORT
+    assert VIEWPORT["width"] * 16 == VIEWPORT["height"] * 9  # 9:16, so upscaling to 1080x1920 needs no crop
+
+
+def test_vertical_filter_upscales_with_lanczos() -> None:
+    from reels_bot.media import VERTICAL_FILTER
+
+    assert "flags=lanczos" in VERTICAL_FILTER and "force_original_aspect_ratio=increase" in VERTICAL_FILTER
+
+
+# ---------------------------------------------------------------- script length feedback
+def _narration_problem(script_data: dict[str, object]) -> str:
+    problems = validate_script(Script.model_validate(script_data), tool_pages(), [], "tool_spotlight")
+    return next(p for p in problems if "FR-SCR-3" in p)
+
+
+def test_length_problem_says_how_many_words_to_cut() -> None:
+    data = make_script("tool_spotlight", 1, filler=" " + "extra " * 20)
+    words = word_count(Script.model_validate(data).narration_text())
+
+    assert f"cut at least {words - 110} words" in _narration_problem(data)
+
+
+def test_length_problem_says_how_many_words_to_add() -> None:
+    data = make_script("tool_spotlight", 1)
+    for p in data["points"]:  # type: ignore[union-attr]
+        p["narration"] = "It is short."
+    words = word_count(Script.model_validate(data).narration_text())
+
+    assert f"add at least {75 - words} words" in _narration_problem(data)
+
+
+def test_prompt_gives_word_targets_inside_the_limits() -> None:
+    prompt = ScriptWriter(FakeLLM(), "m", []).build_prompt(tool_pages(), "tool_spotlight")
+
+    assert "aim for about 90" in prompt and "aim for 8" in prompt
+
+
+def test_recorder_context_ignores_page_csp_for_highlight_styles(tmp_path: Path) -> None:
+    from reels_bot.record.recorder import VIDEO_SIZE, VIEWPORT, recording_context_options
+
+    options = recording_context_options(tmp_path)
+
+    assert options["bypass_csp"] is True
+    assert options["viewport"] == VIEWPORT and options["record_video_size"] == VIDEO_SIZE
+    assert options["record_video_dir"] == str(tmp_path)

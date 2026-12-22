@@ -175,7 +175,13 @@ const Captions: React.FC<{words: CaptionWord[]; theme: Theme; safe: VideoProps['
         width: `${100 - safe.captionLeftPct - safe.rightPct}%`,
         maxHeight: `${maxBottom - safe.captionTopPct}%`,
         overflow: 'hidden',
-        textAlign: 'center',
+        // Words are separate spans with no spaces between them, so wrapping must come from flex:
+        // otherwise a wide group stays on one line and is clipped at the right safe-zone edge.
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        alignContent: 'flex-start',
+        columnGap: 18,
         fontFamily: theme.font,
         fontSize: 72,
         fontWeight: 900,
@@ -186,7 +192,7 @@ const Captions: React.FC<{words: CaptionWord[]; theme: Theme; safe: VideoProps['
       }}
     >
       {group.map((w, i) => (
-        <span key={i} style={{color: groupStart + i === current ? theme.accent : theme.text, marginRight: 18}}>
+        <span key={i} style={{color: groupStart + i === current ? theme.accent : theme.text}}>
           {w.text}
         </span>
       ))}

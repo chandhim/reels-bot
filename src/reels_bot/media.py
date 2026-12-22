@@ -15,7 +15,8 @@ FPS = 30
 WIDTH, HEIGHT = 1080, 1920
 FFMPEG_TIMEOUT_S = 900
 VERTICAL_FILTER = (
-    f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},fps={FPS},format=yuv420p"
+    f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
+    f"crop={WIDTH}:{HEIGHT},fps={FPS},format=yuv420p"
 )
 
 
