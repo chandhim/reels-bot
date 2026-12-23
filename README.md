@@ -34,6 +34,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install_tasks.ps1   # schedule 
 | `reels-bot run-once --publish-now [--sample MP4 --title T]` | Makes one video (or uses a sample) and posts it straight away |
 | `reels-bot collect-stats` | Pulls 48-hour and 7-day stats, scores posts, checks for a views drop, writes the weekly report |
 | `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
+| `reels-bot dashboard` | Local admin page at http://127.0.0.1:8765: watch every video, see its scores and the reasons, post it to YouTube or reject it, resume after a pause. Posting from the dashboard is a manual action, so it works even with `dry_run: true` |
 | `reels-bot resume` | Lifts a kill-switch pause |
 | `reels-bot cleanup` | Deletes old work folders |
 
