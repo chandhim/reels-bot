@@ -893,16 +893,6 @@ def test_transcriber_passes_decoded_samples_not_a_path(tmp_path: Path, monkeypat
     assert [(w.text, w.start_s, w.end_s) for w in words] == [("Hello", 0.123, 0.5)]
 
 
-# ---------------------------------------------------------------- recording size
-def test_recording_size_matches_viewport_so_the_page_fills_the_frame() -> None:
-    # Playwright records in CSS pixels and only scales down: a video size larger than the
-    # viewport leaves the page in the top-left corner with grey padding around it.
-    from reels_bot.record.recorder import VIDEO_SIZE, VIEWPORT
-
-    assert VIDEO_SIZE == VIEWPORT
-    assert VIEWPORT["width"] * 16 == VIEWPORT["height"] * 9  # 9:16, so upscaling to 1080x1920 needs no crop
-
-
 def test_vertical_filter_upscales_with_lanczos() -> None:
     from reels_bot.media import VERTICAL_FILTER
 
@@ -935,16 +925,6 @@ def test_prompt_gives_word_targets_inside_the_limits() -> None:
     prompt = ScriptWriter(FakeLLM(), "m", []).build_prompt(tool_pages(), "tool_spotlight")
 
     assert "aim for about 90" in prompt and "aim for 8" in prompt
-
-
-def test_recorder_context_ignores_page_csp_for_highlight_styles(tmp_path: Path) -> None:
-    from reels_bot.record.recorder import VIDEO_SIZE, VIEWPORT, recording_context_options
-
-    options = recording_context_options(tmp_path)
-
-    assert options["bypass_csp"] is True
-    assert options["viewport"] == VIEWPORT and options["record_video_size"] == VIDEO_SIZE
-    assert options["record_video_dir"] == str(tmp_path)
 
 
 def test_tiktok_caption_has_no_links_and_stays_within_tiktoks_limit() -> None:

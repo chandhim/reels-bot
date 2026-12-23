@@ -248,6 +248,9 @@ class FakeMedia:
     def trim(self, src: Path, dst: Path, max_s: float) -> None:
         dst.write_bytes(src.read_bytes())
 
+    def frames_to_video(self, frames: list[tuple[Path, float]], dst: Path) -> None:
+        dst.write_bytes(b"fake-mp4")
+
     def concat_audio(self, parts: list[Path], dst: Path) -> None:
         dst.write_bytes(b"".join(p.read_bytes() for p in parts))
 
