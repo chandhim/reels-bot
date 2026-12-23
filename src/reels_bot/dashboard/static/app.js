@@ -1,12 +1,9 @@
-// reels-bot edit bay. All server data is written with textContent, never as HTML.
+// Videos view: the review desk. Helpers (el, api, setStatus...) live in common.js.
 "use strict";
 
-const TOKEN = document.querySelector('meta[name="dashboard-token"]').content;
 const REFRESH_MS = 30000;
-const TOAST_MS = 6000;
 const NOTE_PREVIEW_CHARS = 180;
 const SCORE_NAMES = ["hook", "clarity", "usefulness", "visual"];
-const PLATFORM_NAMES = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok" };
 const STATE_LABELS = { queued: "Ready to post", posted: "Posted", rejected: "Rejected", failed: "Failed" };
 const SETTLED = ["queued", "posted", "rejected", "failed"];
 
@@ -20,75 +17,23 @@ const LANES = [
 ];
 
 const view = { overview: null, videos: [], lane: null, selected: null, stageId: null, stageKey: "", listKey: "" };
-let toastTimer = 0;
 
-// ------------------------------------------------------------ helpers
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
-}
-
-function button(label, className, onClick) {
-  const node = el("button", `btn ${className}`.trim(), label);
-  node.type = "button";
-  node.addEventListener("click", onClick);
-  return node;
-}
-
-function externalLink(label, href) {
-  const link = el("a", null, label);
-  link.href = href;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  return link;
-}
-
-const platformName = (p) => PLATFORM_NAMES[p] || p;
-const capitalize = (text) => PLATFORM_NAMES[text] || `${text[0].toUpperCase()}${text.slice(1)}`;
 const stateLabel = (s) => STATE_LABELS[s] || "In progress";
 const laneOf = (id) => LANES.find((l) => l.id === id) || LANES[LANES.length - 1];
 const platformList = () => view.overview.platforms.map(platformName).join(" and ") || "the platforms";
-
-function setStatus(message, isError = false) {
-  const toast = document.getElementById("status");
-  toast.textContent = message;
-  toast.classList.toggle("toast--error", isError);
-  toast.hidden = false;
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { toast.hidden = true; }, isError ? TOAST_MS * 2 : TOAST_MS);
-}
-
-async function api(path, method = "GET") {
-  const options = { method, headers: {} };
-  if (method !== "GET") options.headers["X-Dashboard-Token"] = TOKEN;
-  const response = await fetch(path, options);
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
-  return body;
-}
-
-function when(iso, style = "medium") {
-  if (!iso) return "";
-  const date = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`);
-  return date.toLocaleString(undefined, { dateStyle: style, timeStyle: "short" });
-}
 
 function dot(state) {
   return el("span", `dot dot--${SETTLED.includes(state) ? state : "progress"}`);
 }
 
-// ------------------------------------------------------------ URL state: #lane=posted&v=15
+// ------------------------------------------------------------ URL state: #view=videos&lane=posted&v=15
 function readHash() {
-  const params = new URLSearchParams(location.hash.slice(1));
+  const params = hashParams();
   return { lane: params.get("lane"), id: Number(params.get("v")) || null };
 }
 
 function writeHash() {
-  const params = new URLSearchParams({ lane: view.lane });
-  if (view.selected) params.set("v", String(view.selected));
-  history.replaceState(null, "", `#${params}`);
+  if (currentView === "videos") setHash({ lane: view.lane, v: view.selected });
 }
 
 // ------------------------------------------------------------ top bar
@@ -554,10 +499,11 @@ document.getElementById("lanes").addEventListener("click", (event) => {
 });
 document.getElementById("resume").addEventListener("click", resumePosting);
 document.addEventListener("keydown", (event) => {
+  if (currentView !== "videos") return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.target.closest("input, textarea, video, select")) return;
   if (event.key === "ArrowDown" || event.key === "j") { event.preventDefault(); step(1); }
   if (event.key === "ArrowUp" || event.key === "k") { event.preventDefault(); step(-1); }
 });
 window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, REFRESH_MS);
-refresh();
+VIEWS.videos = { enter: () => { writeHash(); refresh(true); } };

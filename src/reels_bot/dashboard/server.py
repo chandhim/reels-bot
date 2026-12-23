@@ -26,6 +26,7 @@ from reels_bot.qa.gate import CRITERIA
 
 if TYPE_CHECKING:
     from reels_bot.app import App
+    from reels_bot.dashboard.admin import Admin
 
 TOKEN_HEADER = "X-Dashboard-Token"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -34,7 +35,13 @@ VIDEO_LIMIT = 200
 TIKTOK = "tiktok"
 TIKTOK_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload"
 STATIC = Path(__file__).parent / "static"
-STATIC_TYPES = {"app.js": "text/javascript", "app.css": "text/css"}
+STATIC_TYPES = {
+    "app.css": "text/css",
+    "common.js": "text/javascript",
+    "app.js": "text/javascript",
+    "run.js": "text/javascript",
+    "setup.js": "text/javascript",
+}
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self' data:; "
@@ -56,7 +63,20 @@ def reveal_in_folder(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(path.parent)])
 
 
-def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_folder) -> FastAPI:
+class BotHolder:
+    """The App the routes use. Saving settings swaps in a fresh one so new keys take effect at once."""
+
+    def __init__(self, bot: App) -> None:
+        self.bot = bot
+
+
+def create_app(
+    bot: App,
+    token: str,
+    reveal: Callable[[Path], None] = reveal_in_folder,
+    admin: Admin | None = None,
+) -> FastAPI:
+    holder = BotHolder(bot)
     api = FastAPI(title="reels-bot dashboard", docs_url=None, redoc_url=None, openapi_url=None)
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS, www_redirect=False)
 
@@ -84,14 +104,17 @@ def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_
 
     @api.get("/api/overview")
     def overview() -> dict[str, Any]:
+        bot = holder.bot
         return overview_of(bot)
 
     @api.get("/api/videos")
     def videos() -> list[dict[str, Any]]:
+        bot = holder.bot
         return [video_row(bot, v) for v in bot.repo.recent_videos(VIDEO_LIMIT)]
 
     @api.get("/media/{video_id}")
     def media(video_id: int) -> FileResponse:
+        bot = holder.bot
         path = render_path(bot, video_id)
         if path is None:
             raise HTTPException(404, "no rendered video")
@@ -99,6 +122,7 @@ def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_
 
     @api.post("/api/videos/{video_id}/publish", dependencies=[Depends(require_token)])
     def publish(video_id: int) -> dict[str, Any]:
+        bot = holder.bot
         video = _video_or_404(bot, video_id)
         if video.state == VideoState.POSTED.value:
             raise HTTPException(409, "already posted")
@@ -114,6 +138,7 @@ def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_
 
     @api.post("/api/videos/{video_id}/reject", dependencies=[Depends(require_token)])
     def reject(video_id: int) -> dict[str, Any]:
+        bot = holder.bot
         video = _video_or_404(bot, video_id)
         if video.state == VideoState.POSTED.value:
             raise HTTPException(409, "already posted; remove it on the platform instead")
@@ -125,6 +150,7 @@ def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_
     @api.post("/api/videos/{video_id}/tiktok", dependencies=[Depends(require_token)])
     def tiktok_kit(video_id: int) -> dict[str, Any]:
         """Manual TikTok upload: TikTok's API only posts privately for unreviewed apps (see DECISIONS.md)."""
+        bot = holder.bot
         video = _video_or_404(bot, video_id)
         path = render_path(bot, video_id)
         if path is None:
@@ -137,6 +163,7 @@ def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_
 
     @api.post("/api/videos/{video_id}/tiktok/done", dependencies=[Depends(require_token)])
     def tiktok_done(video_id: int) -> dict[str, Any]:
+        bot = holder.bot
         _video_or_404(bot, video_id)
         post = bot.repo.get_post(video_id, TIKTOK)
         if post is None or post.status != "posted":
@@ -146,9 +173,15 @@ def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_
 
     @api.post("/api/resume", dependencies=[Depends(require_token)])
     def resume() -> dict[str, Any]:
+        bot = holder.bot
         bot.killswitch.resume()
         log_event("dashboard_resume")
         return overview_of(bot)
+
+    if admin is not None:
+        from reels_bot.dashboard.admin import register
+
+        register(api, admin, holder, require_token)
 
     return api
 

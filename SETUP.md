@@ -11,6 +11,10 @@ Everything here is free. **Never link a billing account or enable a paid tier an
 
 ### 1. Install the tools
 
+**The easy way:** double-click `Start reels-bot` in the project folder. It installs everything in the table below with winget, sets up the Python environment and the Remotion packages, and opens the dashboard. Then do steps 2 to 9 and enter what they give you on the dashboard's **Setup** page instead of editing `.env` by hand; sign in there too (step 5.4), and turn the schedule on there (step 11).
+
+**By hand:**
+
 | Tool | How | Check |
 | --- | --- | --- |
 | Python 3.11 or 3.12 (Kokoro TTS does not support 3.13+ yet) | `winget install Python.Python.3.12` | `py -3.12 --version` |
@@ -140,7 +144,7 @@ Tokens refresh automatically; you get an alert 7 days before one expires.
 | Command | Use |
 | --- | --- |
 | `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
-| `reels-bot dashboard` | Local admin page at http://127.0.0.1:8765: watch every video, see its scores and the reasons, post it to YouTube or reject it, resume after a pause. Its TikTok button copies a TikTok caption and opens the file for a manual upload in TikTok Studio (TikTok's API posts privately only). Posting from the dashboard is a manual action, so it works even with `dry_run: true` |
+| `reels-bot dashboard` | Local admin page at http://127.0.0.1:8765 (what `Start reels-bot` opens). **Videos**: watch each video with its scores and reasons, post or reject it, prepare a manual TikTok upload, resume after a pause; posting here is a manual action, so it works even with `dry_run: true`. **Run**: start produce, publish-due, collect-stats or cleanup and watch the output. **Setup**: health check, keys, sign-in, posting settings and the Windows schedule |
 | `reels-bot resume` | Lift a policy/account pause after you've checked the platform |
 | `reels-bot doctor` | Re-check setup |
 | `data/reports/<date>.md` | Weekly report |
