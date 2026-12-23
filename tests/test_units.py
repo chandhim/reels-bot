@@ -419,12 +419,12 @@ def segments(lengths: list[float]) -> list[SegmentTiming]:
 def test_timeline_spotlight_layout() -> None:
     segs = segments([2.5, 8, 8, 8, 3])
     rec = RecordingInfo("rec_0/recording.mp4", 28, [PointTiming(i, 2 + 4 * i, 5 + 4 * i, True) for i in range(3)])
-    tl = build_timeline(
-        "tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], ["broll_0.mp4", "broll_1.mp4"], "hook", "cta"
-    )
+    tl = build_timeline("tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], ["broll_0.mp4"], "hook", "cta")
     kinds = [s.kind for s in tl.shots]
-    assert kinds == ["broll", "recording", "recording", "recording", "broll"]
-    assert tl.shots[0].end >= 3.0  # 0-3 s b-roll with hook
+    # The hook opens on the tool itself: the judge marked every stock-footage opening as generic.
+    assert kinds == ["recording", "recording", "recording", "recording", "broll"]
+    assert tl.shots[0].end >= 3.0 and tl.shots[0].text == "hook"
+    assert tl.shots[-1].layers[0].src == "broll_0.mp4"
     assert tl.shots[-1].duration <= 4.5  # CTA in the last 3-4 seconds
     assert tl.recording_share() >= 0.5
     assert tl.shots[2].layers[0].src_from == 6.0  # starts at point 2's highlight
@@ -717,6 +717,63 @@ def test_failed_stage_retries_then_rejects(env: Env) -> None:
     bot.produce(count=0)
     video = bot.produce(count=0)[-1]
     assert video.state == VideoState.REJECTED.value and "failed 3 times" in (video.reject_reason or "")
+
+
+def _gemini_429(message: str, quota_id: str) -> Exception:
+    from google.genai import errors
+
+    details = [{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id}]}]
+    body = {"error": {"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED", "details": details}}
+    return errors.ClientError(429, body)
+
+
+def test_gemini_daily_quota_is_not_retried() -> None:
+    from reels_bot.gemini import GeminiClient, QuotaExhausted
+
+    sleeps: list[float] = []
+    client = GeminiClient("test-key", None, daily_limit=100, sleep=sleeps.append)
+    exc = _gemini_429("Generate content requests per day limit exceeded", "GenerateRequestsPerDayPerProjectPerModel")
+
+    def call() -> None:
+        raise exc
+
+    with pytest.raises(QuotaExhausted):
+        client._call("generate:judge", call)
+    assert sleeps == []  # retrying a daily limit only wastes time
+
+
+def test_gemini_per_minute_limit_is_still_retried() -> None:
+    from reels_bot.gemini import GeminiClient, LLMError, QuotaExhausted
+
+    sleeps: list[float] = []
+    client = GeminiClient("test-key", None, daily_limit=100, sleep=sleeps.append)
+    exc = _gemini_429("Requests per minute limit exceeded", "GenerateRequestsPerMinutePerProjectPerModel")
+
+    def call() -> None:
+        raise exc
+
+    with pytest.raises(LLMError) as err:
+        client._call("generate:judge", call)
+    assert not isinstance(err.value, QuotaExhausted) and len(sleeps) > 0
+
+
+def test_quota_exhausted_stops_the_run_without_spending_an_attempt(env: Env) -> None:
+    from reels_bot.gemini import QuotaExhausted
+
+    class QuotaLLM(FakeLLM):
+        def generate_json(self, model, prompt, schema, images=None):  # type: ignore[no-untyped-def]
+            if prompt.startswith("You are a strict reviewer"):
+                raise QuotaExhausted("Gemini daily quota used up")
+            return super().generate_json(model, prompt, schema, images)
+
+    env.llm = QuotaLLM()
+    env.sources = [FakeSource("hackernews", candidates(4))]
+    bot = env.app()
+    videos = bot.produce(count=1)
+    assert len(videos) == 1  # no new video is started once the day's quota is gone
+    video = videos[0]
+    assert video.state == VideoState.FAILED.value and video.attempts == 0
+    assert video.last_good_state == VideoState.RENDERED.value  # resumes at the judge next run
 
 
 # ---------------------------------------------------------------- captions

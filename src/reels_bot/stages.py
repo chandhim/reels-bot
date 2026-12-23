@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from collections.abc import Callable
 from dataclasses import asdict
@@ -12,6 +13,7 @@ from typing import Any
 from reels_bot.broll.pexels import pick_clips
 from reels_bot.db.models import PIPELINE_ORDER, Video, VideoState
 from reels_bot.formats import FORMATS, choose_format
+from reels_bot.gemini import QuotaExhausted
 from reels_bot.ideas.score import IdeaService, affiliate_for
 from reels_bot.interfaces import PageBlocked, PointTiming, Word
 from reels_bot.ops.killswitch import KillSwitch
@@ -33,6 +35,16 @@ from reels_bot.voice.tts import SegmentTiming, make_voiceover, pick_voice
 MAX_ATTEMPTS = 3  # NFR-3
 MAX_GATE_ATTEMPTS = 2  # FR-GATE-3
 BROLL_MAX_S = 6.0
+
+
+class QuotaStop(Exception):
+    """Raised by advance() when Gemini's daily quota runs out; carries the parked video."""
+
+    def __init__(self, video: Video) -> None:
+        super().__init__(f"video {video.id} parked: Gemini daily quota used up")
+        self.video = video
+
+
 IDEAS_PER_SLOT = 4  # ideas tried per needed video before giving up for the day
 
 
@@ -67,6 +79,12 @@ class Producer:
             stage = self.stages[video.state]
             try:
                 next_state = stage(video)
+            except QuotaExhausted as exc:
+                # Not the video's fault: park it at its last good state without spending an attempt,
+                # and stop the run (produce catches this), since every later Gemini call would fail too.
+                log_event("gemini_quota_exhausted", logging.WARNING, video_id=video.id, state=video.state)
+                parked = self.repo.transition(video.id, VideoState.FAILED, str(exc)[:500], last_error=str(exc)[:1000])
+                raise QuotaStop(parked) from exc
             except Reject as exc:
                 log_event("video_rejected", video_id=video.id, state=video.state, reason=str(exc))
                 return self.repo.transition(
@@ -93,16 +111,14 @@ class Producer:
             )
         return self.repo.transition(video.id, VideoState.FAILED, error[:500], attempts=attempts, last_error=error)
 
-    def resume_unfinished(self) -> list[Video]:
-        """Retry failed videos from their last finished state and continue interrupted ones."""
-        out = []
+    def resume_unfinished(self, out: list[Video]) -> None:
+        """Retry failed videos from their last finished state and continue interrupted ones (appends to out)."""
         for video in self.repo.videos_in([VideoState.FAILED]):
             self.repo.transition(video.id, VideoState(video.last_good_state), "retry")
             out.append(self.advance(video.id))
         in_progress = [s for s in PIPELINE_ORDER if s not in (VideoState.QUEUED, VideoState.POSTED)]
         for video in self.repo.videos_in(in_progress):
             out.append(self.advance(video.id))
-        return out
 
     def queued_count(self) -> int:
         return len(self.repo.videos_in([VideoState.QUEUED]))
@@ -116,10 +132,20 @@ class Producer:
         return need
 
     def produce(self, count: int | None = None) -> list[Video]:
-        results = self.resume_unfinished()
+        results: list[Video] = []
+        try:
+            self._produce(count, results)
+        except QuotaStop as stop:
+            # The parked video resumes on the next run, once the daily quota has reset.
+            results.append(stop.video)
+            log_event("produce_stopped", logging.WARNING, reason="gemini daily quota used up")
+        return results
+
+    def _produce(self, count: int | None, results: list[Video]) -> None:
+        self.resume_unfinished(results)
         need = self.target_new(count)
         if need <= 0:
-            return results
+            return
         ideas = IdeaService(self.repo, self.cfg, self.s.llm, self.s.pages, learn.category_bonus(self.repo))
         fresh = self.repo.ideas_with_status("new")
         if not fresh:
@@ -136,7 +162,6 @@ class Producer:
             if video.state == VideoState.QUEUED.value:
                 made += 1
         log_event("produce_done", made=made, needed=need, tried=tries)
-        return results
 
     def _recent_formats(self) -> list[str]:
         """Formats of recent non-rejected videos, oldest first."""
@@ -337,7 +362,8 @@ class Producer:
             for m in self.repo.recent_asset_meta("broll", 30)
             if "clip_id" in m
         }
-        clips = pick_clips(self.s.stock, script.broll_queries, used, want=2)
+        # One clip, for the CTA: the hook plays over the recording, and the caption credits only what is shown.
+        clips = pick_clips(self.s.stock, script.broll_queries, used, want=1)
         work = self.work(video)
         for i, clip in enumerate(clips):
             raw = work / f"broll_raw_{i}.mp4"
