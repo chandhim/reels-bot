@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from reels_bot.qa.checks import DISCLOSURE
@@ -119,3 +120,20 @@ def youtube_title(title: str) -> str:
     """Title plus #Shorts, inside YouTube's 100-character limit."""
     suffix = " #Shorts"
     return title[: 100 - len(suffix)].rstrip() + suffix
+
+
+TIKTOK_CAPTION_MAX = 2200  # TikTok's caption limit
+TIKTOK_EXTRA_TAGS = ["#TechTok"]  # TikTok's own tech community tag, where AI-tool videos get found
+_URL = re.compile(r"(?:https?://|www\.)\S+")  # links; plain brand names like kyde.com stay as text
+
+
+def tiktok_caption(caption: str, hashtags: list[str], link_in_bio: bool) -> str:
+    """Caption for a manual TikTok upload: links do not work in TikTok captions, so they are left out."""
+    body = re.sub(r"\s{2,}", " ", _URL.sub("", caption)).strip()
+    if link_in_bio:
+        body = f"{body}\n\nLink in bio."
+    tags = " ".join(dict.fromkeys(hashtags + TIKTOK_EXTRA_TAGS))
+    room = TIKTOK_CAPTION_MAX - len(tags) - 2
+    if len(body) > room:
+        body = body[: max(0, room - 1)].rstrip() + "…"
+    return f"{body}\n\n{tags}"

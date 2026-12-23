@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -114,3 +115,40 @@ def test_resume_lifts_a_pause(env: Env) -> None:
 def test_unknown_video_is_404(env: Env) -> None:
     client, _ = _client(env)
     assert _post(client, "/api/videos/9999/publish").status_code == 404
+
+
+# ---------------------------------------------------------------- TikTok (manual upload helper)
+
+
+def test_tiktok_kit_copies_a_link_free_caption_and_reveals_the_file(env: Env) -> None:
+    revealed: list[Any] = []
+    env.sources = [FakeSource("hackernews", candidates(1))]
+    bot = env.app()
+    client = TestClient(create_app(bot, TOKEN, reveal=revealed.append), base_url=BASE)
+    vid = bot.produce(count=1)[-1].id
+    response = _post(client, f"/api/videos/{vid}/tiktok")
+    assert response.status_code == 200, response.text
+    kit = response.json()
+    assert "http" not in kit["caption"]  # TikTok captions cannot hold clickable links
+    assert bot.producer.hashtags_for(bot.repo.get_video(vid))[0] in kit["caption"] and "#TechTok" in kit["caption"]
+    assert kit["upload_url"].startswith("https://www.tiktok.com/")
+    assert len(revealed) == 1 and revealed[0].name == "final.mp4"
+
+
+def test_tiktok_kit_needs_a_rendered_file_and_the_token(env: Env) -> None:
+    client, bot, vid = _queued_video(env)
+    assert _post(client, f"/api/videos/{vid}/tiktok", token=None).status_code == 403
+    for asset in bot.repo.assets(vid, "render"):
+        Path(asset.path).unlink()
+    assert _post(client, f"/api/videos/{vid}/tiktok").status_code == 409
+
+
+def test_marking_tiktok_done_shows_on_the_card_and_is_idempotent(env: Env) -> None:
+    client, bot, vid = _queued_video(env)
+    for _ in range(2):
+        assert _post(client, f"/api/videos/{vid}/tiktok/done").status_code == 200
+    row = next(v for v in client.get("/api/videos").json() if v["id"] == vid)
+    tiktok = [p for p in row["posts"] if p["platform"] == "tiktok"]
+    assert len(tiktok) == 1 and tiktok[0]["status"] == "posted"
+    assert row["state"] == "queued"  # the bot still posts it to the enabled platforms on schedule
+    assert bot.collect_stats() == 0  # a manual TikTok post has no API behind it, so stats skip it

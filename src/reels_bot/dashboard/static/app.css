@@ -178,6 +178,15 @@ h1 {
 .badge--failed { background: var(--warn); color: #fff; }
 .badge--rejected { background: transparent; border: 1px solid var(--rule); color: var(--ink-soft); }
 
+.card__done { color: var(--posted); }
+.kit { margin-top: var(--space-2); padding: var(--space-3); background: var(--paper); border: 1px dashed var(--ink-soft); border-radius: var(--radius); }
+.kit__title { margin: 0; font: 400 18px/1.2 var(--font-display); }
+.kit__steps { margin: var(--space-2) 0; padding-left: 1.3em; font-size: 14px; }
+.kit__steps li { margin-bottom: var(--space-1); }
+.kit__steps a { color: var(--signal); font-weight: 600; }
+.kit__caption { width: 100%; font: 12px/1.5 var(--font-num); padding: var(--space-2); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); resize: vertical; }
+.kit__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
+
 /* ------------------------------------------------------------ scores */
 .scores { display: grid; gap: 5px; }
 .score { display: grid; grid-template-columns: 84px 1fr 34px; align-items: center; gap: var(--space-2); font-size: 12px; }

@@ -7,7 +7,7 @@ const STATE_LABELS = {
   broll_ready: "B-roll", rendered: "Rendered", checked: "Checked", queued: "Queued",
   posted: "Posted", rejected: "Rejected", failed: "Failed",
 };
-const PLATFORM_NAMES = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook" };
+const PLATFORM_NAMES = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok" };
 const platformName = (p) => PLATFORM_NAMES[p] || p;
 const COUNTED = ["queued", "posted", "rejected", "failed"];
 const FILTERS = {
@@ -164,6 +164,9 @@ function renderCard(v) {
       item.append(link);
       const views = post.views === null ? "views not collected yet" : `${post.views} views`;
       item.append(document.createTextNode(` · ${views} · ${when(post.posted_at)}`));
+    } else if (post.status === "posted") {
+      item.append(el("strong", "card__done", `${platformName(post.platform)} ✓`));
+      item.append(document.createTextNode(` · uploaded by you · ${when(post.posted_at)}`));
     } else {
       item.textContent = `${platformName(post.platform)}: ${post.status}${post.error ? ` (${post.error})` : ""}`;
     }
@@ -186,6 +189,12 @@ function renderCard(v) {
     publish.type = "button";
     publish.addEventListener("click", () => publishVideo(v, publish));
     actions.append(publish);
+  }
+  if (v.has_video && !v.tiktok_done) {
+    const tiktok = el("button", "btn btn--ghost", "TikTok");
+    tiktok.type = "button";
+    tiktok.addEventListener("click", () => tiktokKit(v, tiktok, node));
+    actions.append(tiktok);
   }
   if (v.can_reject) {
     const reject = el("button", "btn btn--ghost", "Reject");
@@ -218,6 +227,72 @@ async function publishVideo(v, button) {
     setStatus(`Video #${v.id}: ${summary}`);
   } catch (error) {
     setStatus(`Video #${v.id} not posted: ${error.message}`, true);
+  }
+  await refresh();
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function tiktokKit(v, button, card) {
+  button.disabled = true;
+  let kit;
+  try {
+    kit = await api(`/api/videos/${v.id}/tiktok`, "POST");
+  } catch (error) {
+    setStatus(`TikTok kit for #${v.id} failed: ${error.message}`, true);
+    button.disabled = false;
+    return;
+  }
+  const copied = await copyText(kit.caption);
+  card.querySelector(".kit")?.remove();
+  const panel = el("section", "kit");
+  panel.setAttribute("aria-label", "Upload to TikTok");
+  panel.append(el("p", "kit__title", "Upload to TikTok"));
+  const steps = el("ol", "kit__steps");
+  const open = el("a", null, "Open TikTok Studio ↗");
+  open.href = kit.upload_url;
+  open.target = "_blank";
+  open.rel = "noopener noreferrer";
+  const first = el("li");
+  first.append(open, document.createTextNode(" and drag in the selected final.mp4 from the folder that just opened."));
+  steps.append(
+    first,
+    el("li", null, copied ? "Paste the caption (already copied)." : "Copy the caption below and paste it."),
+    el("li", null, "In settings, turn on “AI-generated content”: the voice is synthetic."),
+    el("li", null, "Post, then mark it done here."),
+  );
+  const caption = el("textarea", "kit__caption", kit.caption);
+  caption.readOnly = true;
+  caption.rows = 4;
+  caption.setAttribute("aria-label", "TikTok caption");
+  const row = el("div", "kit__actions");
+  const again = el("button", "btn btn--ghost", "Copy caption");
+  again.type = "button";
+  again.addEventListener("click", async () => setStatus(await copyText(kit.caption) ? "Caption copied." : "Copy failed: select the text and press Ctrl+C.", false));
+  const done = el("button", "btn", "Mark as posted on TikTok");
+  done.type = "button";
+  done.addEventListener("click", () => markTikTokDone(v, done));
+  row.append(again, done);
+  panel.append(steps, caption, row);
+  card.querySelector(".card__body").append(panel);
+  button.disabled = false;
+  setStatus(copied ? `Caption for #${v.id} copied. The file's folder is open.` : `The file's folder is open. Copy the caption from the card.`);
+}
+
+async function markTikTokDone(v, button) {
+  button.disabled = true;
+  try {
+    await api(`/api/videos/${v.id}/tiktok/done`, "POST");
+    setStatus(`Video #${v.id} marked as posted on TikTok.`);
+  } catch (error) {
+    setStatus(`Could not mark #${v.id}: ${error.message}`, true);
   }
   await refresh();
 }

@@ -140,7 +140,7 @@ Tokens refresh automatically; you get an alert 7 days before one expires.
 | Command | Use |
 | --- | --- |
 | `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
-| `reels-bot dashboard` | Local admin page at http://127.0.0.1:8765: watch every video, see its scores and the reasons, post it to YouTube or reject it, resume after a pause. Posting from the dashboard is a manual action, so it works even with `dry_run: true` |
+| `reels-bot dashboard` | Local admin page at http://127.0.0.1:8765: watch every video, see its scores and the reasons, post it to YouTube or reject it, resume after a pause. Its TikTok button copies a TikTok caption and opens the file for a manual upload in TikTok Studio (TikTok's API posts privately only). Posting from the dashboard is a manual action, so it works even with `dry_run: true` |
 | `reels-bot resume` | Lift a policy/account pause after you've checked the platform |
 | `reels-bot doctor` | Re-check setup |
 | `data/reports/<date>.md` | Weekly report |

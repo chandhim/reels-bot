@@ -945,3 +945,12 @@ def test_recorder_context_ignores_page_csp_for_highlight_styles(tmp_path: Path) 
     assert options["bypass_csp"] is True
     assert options["viewport"] == VIEWPORT and options["record_video_size"] == VIDEO_SIZE
     assert options["record_video_dir"] == str(tmp_path)
+
+
+def test_tiktok_caption_has_no_links_and_stays_within_tiktoks_limit() -> None:
+    from reels_bot.publish.common import TIKTOK_CAPTION_MAX, tiktok_caption
+
+    caption = tiktok_caption("Try this. See https://x.test now", ["#Kyde", "#AITools"], link_in_bio=True)
+    assert "https://" not in caption and "x.test" not in caption
+    assert caption.endswith("#Kyde #AITools #TechTok") and "Link in bio" in caption
+    assert len(tiktok_caption("a" * 5000, ["#Kyde"], link_in_bio=False)) <= TIKTOK_CAPTION_MAX

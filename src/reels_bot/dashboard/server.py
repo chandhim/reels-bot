@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import hmac
 import json
+import subprocess
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from reels_bot.db.models import Video, VideoState
 from reels_bot.ops.log import log_event
 from reels_bot.ops.scheduler import LockBusy, file_lock
+from reels_bot.publish.common import tiktok_caption
 from reels_bot.qa.gate import CRITERIA
 
 if TYPE_CHECKING:
@@ -27,6 +31,8 @@ TOKEN_HEADER = "X-Dashboard-Token"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 PUBLISH_LOCK = "publish-due"  # the same lock the scheduled publisher takes, so one upload runs at a time
 VIDEO_LIMIT = 200
+TIKTOK = "tiktok"
+TIKTOK_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload"
 STATIC = Path(__file__).parent / "static"
 STATIC_TYPES = {"app.js": "text/javascript", "app.css": "text/css"}
 SECURITY_HEADERS = {
@@ -40,7 +46,17 @@ SECURITY_HEADERS = {
 }
 
 
-def create_app(bot: App, token: str) -> FastAPI:
+def reveal_in_folder(path: Path) -> None:
+    """Open the file's folder with the file selected, ready to drag into TikTok Studio."""
+    if sys.platform == "win32":
+        subprocess.Popen(["explorer", f"/select,{path}"])  # path comes from the database, not the request
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path.parent)])
+
+
+def create_app(bot: App, token: str, reveal: Callable[[Path], None] = reveal_in_folder) -> FastAPI:
     api = FastAPI(title="reels-bot dashboard", docs_url=None, redoc_url=None, openapi_url=None)
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS, www_redirect=False)
 
@@ -104,6 +120,28 @@ def create_app(bot: App, token: str) -> FastAPI:
         reason = "rejected by owner in the dashboard"
         bot.repo.transition(video_id, VideoState.REJECTED, reason, reject_reason=reason)
         log_event("dashboard_reject", video_id=video_id)
+        return {"video": video_row(bot, bot.repo.get_video(video_id))}
+
+    @api.post("/api/videos/{video_id}/tiktok", dependencies=[Depends(require_token)])
+    def tiktok_kit(video_id: int) -> dict[str, Any]:
+        """Manual TikTok upload: TikTok's API only posts privately for unreviewed apps (see DECISIONS.md)."""
+        video = _video_or_404(bot, video_id)
+        path = render_path(bot, video_id)
+        if path is None:
+            raise HTTPException(409, "this video has no rendered file to upload")
+        hashtags = bot.producer.hashtags_for(video)
+        caption = tiktok_caption(bot.producer.script_of(video).caption, hashtags, bool(bot.cfg.link_in_bio_url))
+        reveal(path)
+        log_event("dashboard_tiktok_kit", video_id=video_id)
+        return {"caption": caption, "upload_url": TIKTOK_UPLOAD_URL, "file": str(path)}
+
+    @api.post("/api/videos/{video_id}/tiktok/done", dependencies=[Depends(require_token)])
+    def tiktok_done(video_id: int) -> dict[str, Any]:
+        _video_or_404(bot, video_id)
+        post = bot.repo.get_post(video_id, TIKTOK)
+        if post is None or post.status != "posted":
+            bot.repo.upsert_post(video_id, TIKTOK, status="posted", posted_at=bot.s.now(), error=None)
+            log_event("dashboard_tiktok_done", video_id=video_id)
         return {"video": video_row(bot, bot.repo.get_video(video_id))}
 
     @api.post("/api/resume", dependencies=[Depends(require_token)])
@@ -174,6 +212,7 @@ def video_row(bot: App, video: Video) -> dict[str, Any]:
         "has_video": has_video,
         "can_publish": has_video and video.state != VideoState.POSTED.value,
         "can_reject": video.state not in (VideoState.POSTED.value, VideoState.REJECTED.value),
+        "tiktok_done": any(p["platform"] == TIKTOK and p["status"] == "posted" for p in _posts(bot, video.id)),
     }
 
 
