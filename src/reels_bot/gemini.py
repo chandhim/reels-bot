@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from reels_bot.http import MAX_RETRIES, backoff_delay, is_retryable
 from reels_bot.ops.log import external_call
 
@@ -60,6 +62,11 @@ class GeminiClient:
             except errors.APIError as exc:
                 if not is_retryable(int(exc.code or 0)) or attempt >= MAX_RETRIES:
                     raise LLMError(f"Gemini {name} failed: {exc.code} {exc.message}") from exc
+                self.sleep(backoff_delay(attempt, base=4.0))
+                attempt += 1
+            except httpx.TransportError as exc:  # dropped connection, timeout: worth a retry
+                if attempt >= MAX_RETRIES:
+                    raise LLMError(f"Gemini {name} failed: {type(exc).__name__}: {exc}") from exc
                 self.sleep(backoff_delay(attempt, base=4.0))
                 attempt += 1
 

@@ -29,6 +29,9 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "types-PyYAML"]
 [project.scripts]
 reels-bot = "reels_bot.cli:app"
 
+[project.gui-scripts]
+reels-bot-studio = "reels_bot.desktop:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -1,0 +1,2073 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>reels-bot Studio — Admin Dashboard</title>
+  <style>
+    :root {
+      --bg: #090b10;
+      --bg-subtle: #0e1118;
+      --surface: #121622;
+      --surface-2: #181d2c;
+      --surface-hover: #1e2436;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eef1f8;
+      --text-muted: #94a0b8;
+      --text-faint: #64708a;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --accent-soft: rgba(99, 102, 241, 0.14);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
+      --red: #f43f5e;
+      --red-soft: rgba(244, 63, 94, 0.15);
+      --sky: #38bdf8;
+      --sky-soft: rgba(56, 189, 248, 0.14);
+      --purple: #a855f7;
+      --purple-soft: rgba(168, 85, 247, 0.14);
+      --shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #f4f6fb;
+      --bg-subtle: #ebeef6;
+      --surface: #ffffff;
+      --surface-2: #f8f9fc;
+      --surface-hover: #eef1f8;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-faint: #64748b;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-soft: rgba(79, 70, 229, 0.10);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.11);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --red: #e11d48;
+      --red-soft: rgba(225, 29, 72, 0.10);
+      --sky: #0284c7;
+      --sky-soft: rgba(2, 132, 199, 0.10);
+      --purple: #9333ea;
+      --purple-soft: rgba(147, 51, 234, 0.10);
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: var(--font); font-size: 14px; line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent-hover); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button, input, select { font: inherit; color: inherit; }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .num { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--text-muted); }
+    .faint { color: var(--text-faint); }
+
+    /* Layout */
+    .shell { display: flex; min-height: 100vh; }
+    .sidebar {
+      width: 248px; flex-shrink: 0;
+      background: var(--bg-subtle);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      position: sticky; top: 0; height: 100vh;
+      padding: 18px 14px; gap: 16px;
+      z-index: 20;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      padding: 4px 8px;
+    }
+    .brand-logo {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+      display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 16px;
+      box-shadow: 0 6px 18px rgba(99, 102, 241, 0.35);
+    }
+    .brand-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 11px; color: var(--text-faint); margin-top: -2px; }
+
+    .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-btn {
+      display: flex; align-items: center; gap: 10px;
+      width: 100%; border: 0; background: transparent;
+      padding: 9px 11px; border-radius: var(--radius-sm);
+      cursor: pointer; text-align: left; color: var(--text-muted);
+      font-weight: 500; transition: background 0.14s, color 0.14s;
+    }
+    .nav-btn:hover { background: var(--surface-hover); color: var(--text); }
+    .nav-btn.active {
+      background: var(--accent-soft); color: var(--accent-hover); font-weight: 600;
+    }
+    .nav-btn svg { width: 17px; height: 17px; flex-shrink: 0; opacity: 0.85; }
+    .nav-badge {
+      margin-left: auto; font-size: 11px; font-weight: 600;
+      padding: 1px 7px; border-radius: 999px;
+      background: var(--surface-2); color: var(--text-muted);
+    }
+    .nav-btn.active .nav-badge { background: var(--accent); color: #fff; }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border); padding-top: 14px;
+      display: flex; flex-direction: column; gap: 8px; font-size: 12px;
+    }
+    .status-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+      letter-spacing: 0.01em; border: 1px solid transparent;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .chip-green { background: var(--green-soft); color: var(--green); border-color: rgba(16,185,129,0.22); }
+    .chip-green .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .chip-amber { background: var(--amber-soft); color: var(--amber); border-color: rgba(245,158,11,0.24); }
+    .chip-amber .dot { background: var(--amber); }
+    .chip-red { background: var(--red-soft); color: var(--red); border-color: rgba(244,63,94,0.25); }
+    .chip-red .dot { background: var(--red); box-shadow: 0 0 8px var(--red); }
+    .chip-sky { background: var(--sky-soft); color: var(--sky); border-color: rgba(56,189,248,0.22); }
+    .chip-purple { background: var(--purple-soft); color: var(--purple); border-color: rgba(168,85,247,0.22); }
+    .chip-muted { background: var(--surface-2); color: var(--text-muted); border-color: var(--border); }
+
+    /* Main */
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .topbar {
+      position: sticky; top: 0; z-index: 15;
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 26px;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .topbar-title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; margin-right: auto; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); font-size: 12.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.14s; white-space: nowrap;
+    }
+    .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn-primary {
+      background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-danger {
+      background: var(--red-soft); border-color: rgba(244,63,94,0.3); color: var(--red); font-weight: 600;
+    }
+    .btn-danger:hover { background: var(--red); color: #fff; }
+    .btn-success {
+      background: var(--green-soft); border-color: rgba(16,185,129,0.3); color: var(--green); font-weight: 600;
+    }
+    .btn-success:hover { background: var(--green); color: #fff; }
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+    .kbd {
+      font-family: var(--mono); font-size: 10.5px; padding: 1px 5px;
+      border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-faint);
+    }
+
+    .content { padding: 22px 26px 48px; max-width: 1460px; width: 100%; margin: 0 auto; }
+
+    /* Alerts & Banners */
+    .banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 13px 16px; border-radius: var(--radius); margin-bottom: 18px;
+      border: 1px solid; flex-wrap: wrap;
+    }
+    .banner-red { background: var(--red-soft); border-color: rgba(244,63,94,0.32); }
+    .banner-amber { background: var(--amber-soft); border-color: rgba(245,158,11,0.32); }
+    .banner-title { font-weight: 700; font-size: 13.5px; }
+    .banner-desc { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Cards & Grids */
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-asym { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px;
+      transition: border-color 0.15s;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 14px;
+    }
+    .card-title { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+    .card-sub { font-size: 12px; color: var(--text-faint); }
+
+    .kpi-card { position: relative; overflow: hidden; }
+    .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+    .kpi-value {
+      font-size: 28px; font-weight: 750; letter-spacing: -0.03em;
+      margin: 6px 0 4px; font-variant-numeric: tabular-nums;
+    }
+    .kpi-meta { font-size: 12px; color: var(--text-faint); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Progress Bars */
+    .progress { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+    .progress-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.3s ease; }
+
+    /* Funnel */
+    .funnel {
+      display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px;
+    }
+    .funnel-step {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 8px; text-align: center;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .funnel-step:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .funnel-step.has-items { border-color: rgba(99,102,241,0.35); background: var(--accent-soft); }
+    .funnel-num { font-size: 19px; font-weight: 750; font-variant-numeric: tabular-nums; }
+    .funnel-lbl { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; text-transform: uppercase; letter-spacing: 0.03em; }
+
+    /* Filter Bar */
+    .toolbar {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pill {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+      cursor: pointer; transition: all 0.13s;
+    }
+    .pill:hover { border-color: var(--border-strong); color: var(--text); }
+    .pill.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+    .input, .select {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 7px 11px; font-size: 13px;
+      outline: none; transition: border-color 0.14s;
+    }
+    .input:focus, .select:focus { border-color: var(--accent); }
+    .search-input { min-width: 220px; flex: 1; max-width: 340px; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left; padding: 10px 14px; font-size: 11px; font-weight: 650;
+      text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint);
+      background: var(--surface-2); border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    td {
+      padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr.clickable { cursor: pointer; transition: background 0.12s; }
+    tbody tr.clickable:hover { background: var(--surface-hover); }
+
+    /* Kanban */
+    .kanban { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 14px; align-items: start; }
+    .kanban-col {
+      background: var(--bg-subtle); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .kanban-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);
+      padding: 2px 4px;
+    }
+    .kanban-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px; cursor: pointer;
+      transition: border-color 0.14s, transform 0.14s;
+    }
+    .kanban-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+
+    /* Mini Gate Bars */
+    .mini-gate { display: flex; align-items: center; gap: 6px; }
+    .mini-bars { display: flex; gap: 2px; align-items: flex-end; height: 18px; }
+    .mini-bar { width: 5px; border-radius: 2px; background: var(--accent); }
+
+    /* Bar Chart (7-day API usage) */
+    .chart-bars {
+      display: flex; align-items: flex-end; gap: 8px; height: 105px; padding-top: 12px;
+    }
+    .chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
+    .chart-bar-wrap { width: 100%; flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+    .chart-bar { width: 100%; max-width: 24px; border-radius: 4px 4px 2px 2px; background: var(--accent); min-height: 3px; transition: height 0.25s; }
+    .chart-bar.err { background: var(--red); max-width: 8px; }
+    .chart-lbl { font-size: 10.5px; color: var(--text-faint); font-family: var(--mono); }
+
+    /* Drawer */
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(4px); z-index: 40;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(760px, 96vw);
+      background: var(--bg-subtle); border-left: 1px solid var(--border-strong);
+      z-index: 50; display: flex; flex-direction: column;
+      transform: translateX(100%); transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+      box-shadow: var(--shadow);
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      background: var(--surface);
+    }
+    .drawer-body { padding: 18px 20px 36px; overflow-y: auto; flex: 1; }
+
+    .media-stage {
+      background: #05070c; border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      margin-bottom: 16px;
+    }
+    .media-stage video {
+      max-height: 410px; max-width: 100%; border-radius: 10px;
+      background: #000; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+    .media-stage audio { width: 100%; max-width: 460px; }
+
+    .subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+    .subtab {
+      padding: 8px 13px; border: 0; background: transparent; cursor: pointer;
+      color: var(--text-muted); font-weight: 500; font-size: 13px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+    }
+    .subtab.active { color: var(--accent-hover); border-bottom-color: var(--accent); font-weight: 600; }
+
+    /* Timeline */
+    .timeline { display: flex; flex-direction: column; gap: 0; border-left: 2px solid var(--border-strong); margin-left: 8px; padding-left: 16px; }
+    .tl-item { position: relative; padding: 0 0 14px; }
+    .tl-item:last-child { padding-bottom: 0; }
+    .tl-dot {
+      position: absolute; left: -22px; top: 4px; width: 10px; height: 10px;
+      border-radius: 50%; background: var(--accent); border: 2px solid var(--bg-subtle);
+    }
+
+    /* Logs */
+    .log-row {
+      display: grid; grid-template-columns: 82px 66px 1fr auto; gap: 10px;
+      padding: 8px 12px; border-bottom: 1px solid var(--border);
+      font-size: 12.5px; align-items: start;
+    }
+    .log-row:hover { background: var(--surface-hover); }
+    .log-json {
+      grid-column: 1 / -1; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 11.5px;
+      overflow-x: auto; white-space: pre-wrap; margin-top: 6px; color: var(--text-muted);
+    }
+
+    /* Command Palette & Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(4px); z-index: 60;
+      display: none; place-items: start center; padding-top: 12vh;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      width: min(560px, 92vw); background: var(--surface);
+      border: 1px solid var(--border-strong); border-radius: var(--radius);
+      box-shadow: var(--shadow); overflow: hidden;
+    }
+    .cmd-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border);
+    }
+    .cmd-item:hover { background: var(--surface-hover); }
+
+    /* Toast */
+    .toast-wrap { position: fixed; bottom: 20px; right: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }
+    .toast {
+      background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13px;
+      box-shadow: var(--shadow); display: flex; align-items: center; gap: 8px;
+      animation: slideUp 0.18s ease;
+    }
+    @keyframes slideUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    .empty { text-align: center; padding: 40px 20px; color: var(--text-faint); }
+    .code-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 12px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap;
+      word-break: break-word; color: var(--text-muted); max-height: 360px; overflow: auto;
+    }
+
+    /* Live Job Dock */
+    .job-dock {
+      background: var(--surface); border-bottom: 1px solid var(--border-strong);
+      padding: 10px 26px; display: none; flex-direction: column; gap: 8px;
+    }
+    .job-dock.open { display: flex; }
+    .job-dock-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pulse {
+      width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
+      box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.7);
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.7); }
+      70% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+    }
+    .job-console {
+      background: #05070c; color: #cbd5e1; border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 12px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+      max-height: 220px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    .run-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .run-card {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px;
+      display: flex; flex-direction: column; gap: 6px; transition: border-color 0.14s;
+    }
+    .run-card:hover { border-color: var(--accent); }
+    .launchpad {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: linear-gradient(135deg, var(--accent-soft) 0%, var(--surface) 65%);
+      border: 1px solid rgba(99,102,241,0.28); border-radius: var(--radius);
+      padding: 14px 18px; margin-bottom: 16px;
+    }
+    .script-card {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 10px;
+    }
+
+    @media (max-width: 1120px) {
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-asym, .grid-2 { grid-template-columns: 1fr; }
+      .funnel { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .kanban { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .sidebar { display: none; }
+      .topbar, .content { padding-left: 14px; padding-right: 14px; }
+      .grid-4, .grid-3, .kanban { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">R</div>
+        <div>
+          <div class="brand-title">reels-bot</div>
+          <div class="brand-sub">Admin Studio</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="sidebar-nav">
+        <button class="nav-btn active" data-tab="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          Overview
+        </button>
+        <button class="nav-btn" data-tab="videos">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
+          Videos &amp; Pipeline
+          <span class="nav-badge" id="badge-videos">0</span>
+        </button>
+        <button class="nav-btn" data-tab="ideas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+          Ideas Bank
+          <span class="nav-badge" id="badge-ideas">0</span>
+        </button>
+        <button class="nav-btn" data-tab="posts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          Posts &amp; Reports
+          <span class="nav-badge" id="badge-posts">0</span>
+        </button>
+        <button class="nav-btn" data-tab="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Live Logs
+        </button>
+        <button class="nav-btn" data-tab="system">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          System &amp; Safety
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;" id="sidebar-status-chips"></div>
+        <div class="faint" id="sidebar-updated">Connecting...</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-title" id="page-title">Overview</div>
+        <div class="topbar-actions">
+          <button class="btn btn-primary" id="btn-run-modal" title="Trigger a pipeline process">
+            + Run Process
+          </button>
+          <button class="btn" id="btn-cmd" title="Quick jump (Ctrl+K)">
+            Search <span class="kbd">Ctrl K</span>
+          </button>
+          <button class="btn" id="btn-auto-refresh" title="Toggle 15s auto-refresh">
+            Auto: <strong id="auto-refresh-label">ON</strong>
+          </button>
+          <button class="btn" id="btn-refresh" title="Refresh now">Refresh</button>
+          <button class="btn" id="btn-theme" title="Toggle Light / Dark theme">Theme</button>
+          <button class="btn btn-danger" id="btn-quit" style="display:none;" title="Stop background server and close Studio">Quit</button>
+        </div>
+      </header>
+
+      <!-- Live Background Job Dock -->
+      <div class="job-dock" id="job-dock"></div>
+
+      <main class="content" id="view-root">
+        <div class="empty">Loading dashboard telemetry...</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Video Inspector Slide-Over Drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="drawer" id="video-drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="mono faint" id="drawer-vid-id">#0</span>
+          <strong style="font-size:16px;" id="drawer-title">Video Inspector</strong>
+          <span id="drawer-state-pill"></span>
+        </div>
+        <div class="card-sub" id="drawer-subtitle" style="margin-top:3px;"></div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn btn-primary btn-sm" id="drawer-retry-btn" style="display:none;">Retry Video</button>
+        <button class="btn btn-sm" id="drawer-close-btn">Esc</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <!-- Command Palette Modal -->
+  <div class="modal-backdrop" id="cmd-modal">
+    <div class="modal">
+      <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center;">
+        <input class="input" id="cmd-input" style="flex:1;border:0;background:transparent;padding:4px;" placeholder="Jump to tab, video, or action..." />
+        <span class="kbd">ESC</span>
+      </div>
+      <div id="cmd-results" style="max-height:360px;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Run Process Modal -->
+  <div class="modal-backdrop" id="run-modal">
+    <div class="modal" style="width:min(640px,94vw);padding:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <div class="card-title" style="font-size:15px;">Trigger Pipeline Process</div>
+        <button class="btn btn-sm" id="run-close">Esc</button>
+      </div>
+      <div class="card-sub" style="margin-bottom:14px;">Jobs run asynchronously in the background with live console output right here in Studio.</div>
+      <div class="run-grid">
+        <div class="run-card">
+          <div style="font-weight:650;">Produce Videos</div>
+          <div class="faint" style="font-size:12px;">Fetch ideas, script, record, voice, render, and QA into the queue.</div>
+          <div style="display:flex;gap:8px;align-items:center;margin-top:auto;padding-top:6px;">
+            <select class="select" id="run-produce-count" style="padding:5px 8px;font-size:12px;">
+              <option value="1" selected>1 video</option>
+              <option value="2">2 videos</option>
+              <option value="3">3 videos</option>
+            </select>
+            <button class="btn btn-primary btn-sm" data-run-cmd="produce">Run Produce</button>
+          </div>
+        </div>
+        <div class="run-card">
+          <div style="font-weight:650;">Publish Due</div>
+          <div class="faint" style="font-size:12px;">Post queued videos whose scheduled time slot has passed.</div>
+          <div style="margin-top:auto;padding-top:6px;">
+            <button class="btn btn-primary btn-sm" data-run-cmd="publish-due">Run Publish Due</button>
+          </div>
+        </div>
+        <div class="run-card">
+          <div style="font-weight:650;">Run Once &amp; Publish Now</div>
+          <div class="faint" style="font-size:12px;">Produce 1 video and publish immediately (respects Dry Run mode).</div>
+          <div style="margin-top:auto;padding-top:6px;">
+            <button class="btn btn-sm" data-run-cmd="run-once">Run Once</button>
+          </div>
+        </div>
+        <div class="run-card">
+          <div style="font-weight:650;">Collect Stats &amp; Report</div>
+          <div class="faint" style="font-size:12px;">Pull 48h/7d engagement metrics and refresh weekly report.</div>
+          <div style="margin-top:auto;padding-top:6px;">
+            <button class="btn btn-sm" data-run-cmd="collect-stats">Collect Stats</button>
+          </div>
+        </div>
+        <div class="run-card">
+          <div style="font-weight:650;">Full Doctor Diagnostics</div>
+          <div class="faint" style="font-size:12px;">Verify Python, Node, FFmpeg, Playwright, Remotion, keys &amp; tokens.</div>
+          <div style="margin-top:auto;padding-top:6px;">
+            <button class="btn btn-sm" data-run-cmd="doctor">Run Doctor</button>
+          </div>
+        </div>
+        <div class="run-card">
+          <div style="font-weight:650;">Cleanup Work Folders</div>
+          <div class="faint" style="font-size:12px;">Delete old work/ directories 7+ days after posting/rejection.</div>
+          <div style="margin-top:auto;padding-top:6px;">
+            <button class="btn btn-sm" data-run-cmd="cleanup">Run Cleanup</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div class="modal-backdrop" id="pause-modal">
+    <div class="modal" style="padding:18px;">
+      <div class="card-title" style="margin-bottom:4px;">Pause Publishing</div>
+      <div class="card-sub" style="margin-bottom:14px;">Manual pauses auto-lift after 24 hours; policy/account pauses stay until resumed.</div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <label style="font-size:12px;color:var(--text-muted);">Pause Type
+          <select class="select" id="pause-kind" style="width:100%;margin-top:4px;">
+            <option value="manual">Temporary (24h manual pause)</option>
+            <option value="policy">Permanent (policy — requires manual resume)</option>
+            <option value="account">Permanent (account — requires manual resume)</option>
+          </select>
+        </label>
+        <label style="font-size:12px;color:var(--text-muted);">Reason
+          <input class="input" id="pause-reason" style="width:100%;margin-top:4px;" placeholder="e.g. Reviewing voice quality before next batch" />
+        </label>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+          <button class="btn" id="pause-cancel">Cancel</button>
+          <button class="btn btn-danger" id="pause-confirm">Activate Kill Switch</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toasts"></div>
+
+  <script>
+    const state = {
+      tab: "overview",
+      overview: null,
+      videos: [],
+      ideas: [],
+      posts: [],
+      reports: [],
+      logs: { files: [], entries: [] },
+      healthChecks: null,
+      scheduler: null,
+      jobs: { running_count: 0, running: [], recent: [] },
+      jobDockExpanded: true,
+      jobDockDismissedId: null,
+      prevRunningIds: new Set(),
+      autoRefresh: true,
+      videoFilter: { state: "all", format: "all", q: "", view: "table" },
+      ideaFilter: { status: "all", source: "all", q: "" },
+      logFilter: { level: "ALL", q: "" },
+      drawerVideoId: null,
+      drawerTab: "gate",
+      drawerAssetId: null,
+      drawerScriptRaw: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+    function toast(msg, kind = "info") {
+      const el = document.createElement("div");
+      el.className = "toast";
+      const color = kind === "error" ? "var(--red)" : kind === "success" ? "var(--green)" : "var(--accent)";
+      el.innerHTML = `<span class="dot" style="background:${color}"></span><span>${esc(msg)}</span>`;
+      $("toasts").appendChild(el);
+      setTimeout(() => el.remove(), 3600);
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (isNaN(d)) return iso;
+      return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    }
+
+    function fmtBytes(b) {
+      if (!b) return "0 B";
+      const units = ["B", "KB", "MB", "GB"];
+      let i = 0, v = b;
+      while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+      return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+
+    function stateChip(st) {
+      const map = {
+        posted: ["chip-green", "Posted"],
+        queued: ["chip-amber", "Queued"],
+        checked: ["chip-sky", "Checked"],
+        rendered: ["chip-sky", "Rendered"],
+        broll_ready: ["chip-sky", "B-Roll"],
+        voiced: ["chip-sky", "Voiced"],
+        recorded: ["chip-sky", "Recorded"],
+        scripted: ["chip-sky", "Scripted"],
+        idea_selected: ["chip-purple", "Selected"],
+        failed: ["chip-red", "Failed"],
+        rejected: ["chip-red", "Rejected"],
+        new: ["chip-sky", "New"],
+        selected: ["chip-green", "Selected"],
+        skipped: ["chip-muted", "Skipped"],
+        uploading: ["chip-amber", "Uploading"],
+      };
+      const [cls, label] = map[st] || ["chip-muted", st || "—"];
+      return `<span class="status-chip ${cls}">${esc(label)}</span>`;
+    }
+
+    function fmtChip(fmt) {
+      const labels = {
+        tool_spotlight: "Spotlight",
+        hidden_feature: "Hidden Feature",
+        three_tools: "3 Tools",
+        tool_vs_tool: "Tool vs Tool",
+      };
+      return `<span class="status-chip chip-muted">${esc(labels[fmt] || fmt || "—")}</span>`;
+    }
+
+    function miniGateHtml(g) {
+      if (!g) return `<span class="faint">—</span>`;
+      const color = g.passed ? "var(--green)" : g.avg >= 6 ? "var(--amber)" : "var(--red)";
+      const bars = [g.hook, g.clarity, g.usefulness, g.visual].map((v, i) => {
+        const names = ["Hook", "Clarity", "Usefulness", "Visual"];
+        const h = Math.max(3, Math.round((v / 10) * 18));
+        const c = v >= 7 ? "var(--green)" : v >= 5 ? "var(--amber)" : "var(--red)";
+        return `<span class="mini-bar" title="${names[i]}: ${v}/10" style="height:${h}px;background:${c}"></span>`;
+      }).join("");
+      return `<div class="mini-gate"><div class="mini-bars">${bars}</div><span class="mono" style="color:${color};font-weight:650;">${g.avg.toFixed(1)}</span></div>`;
+    }
+
+    // --------------------------------------------------------- Data Loading
+    async function loadCore({ silent = false } = {}) {
+      try {
+        const [ov, vids, jobs] = await Promise.all([
+          api("/api/overview"),
+          api("/api/videos?limit=150"),
+          api("/api/jobs"),
+        ]);
+        state.overview = ov;
+        state.videos = vids.videos || [];
+        handleJobsUpdate(jobs);
+        updateChrome();
+        if (!silent || !isUserEditing()) {
+          await loadActiveTabData();
+          const scrollY = window.scrollY;
+          render();
+          if (silent) window.scrollTo(0, scrollY);
+        }
+      } catch (err) {
+        if (!silent) toast(`Failed to load data: ${err.message}`, "error");
+      }
+    }
+
+    function isUserEditing() {
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      if (["input", "textarea", "select"].includes(tag)) return true;
+      if (document.querySelector(".modal-backdrop.open")) return true;
+      return false;
+    }
+
+    function handleJobsUpdate(jobs) {
+      const nowRunning = new Set((jobs.running || []).map((j) => j.id));
+      for (const oldId of state.prevRunningIds) {
+        if (!nowRunning.has(oldId)) {
+          const done = (jobs.recent || []).find((j) => j.id === oldId);
+          if (done) {
+            const ok = done.status === "succeeded";
+            toast(`Job '${done.command}' ${done.status}${done.exit_code != null ? ` (exit ${done.exit_code})` : ""}`, ok ? "success" : "error");
+          }
+        }
+      }
+      state.prevRunningIds = nowRunning;
+      state.jobs = jobs;
+      renderJobDock();
+    }
+
+    async function pollJobs() {
+      try {
+        const hadRunning = state.jobs.running_count > 0;
+        const jobs = await api("/api/jobs");
+        handleJobsUpdate(jobs);
+        if (hadRunning && jobs.running_count === 0) {
+          await loadCore({ silent: true });
+        }
+      } catch (_) {}
+    }
+
+    async function startJob(command, extra = {}) {
+      try {
+        $("run-modal").classList.remove("open");
+        const res = await api("/api/actions/run-job", {
+          method: "POST",
+          body: JSON.stringify({ command, ...extra }),
+        });
+        state.jobDockExpanded = true;
+        state.jobDockDismissedId = null;
+        toast(res.message || `Started ${command}`, "success");
+        await pollJobs();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    }
+
+    async function cancelJob(jobId) {
+      try {
+        const res = await api("/api/actions/cancel-job", {
+          method: "POST",
+          body: JSON.stringify({ job_id: jobId }),
+        });
+        toast(res.message || "Job stopped", "info");
+        await pollJobs();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    }
+
+    function renderJobDock() {
+      const dock = $("job-dock");
+      const active = (state.jobs.running || [])[0];
+      const latest = active || (state.jobs.recent || [])[0];
+      if (!latest || (!active && state.jobDockDismissedId === latest.id)) {
+        dock.classList.remove("open");
+        dock.innerHTML = "";
+        return;
+      }
+      dock.classList.add("open");
+      const isRunning = latest.status === "running";
+      const badgeCls = isRunning ? "chip-sky" : latest.status === "succeeded" ? "chip-green" : latest.status === "cancelled" ? "chip-amber" : "chip-red";
+      const lines = (latest.output || []).slice(-60).join("\n");
+      dock.innerHTML = `
+        <div class="job-dock-row">
+          ${isRunning ? `<span class="pulse"></span>` : ""}
+          <span class="status-chip ${badgeCls}">${esc(latest.status)}</span>
+          <strong class="mono" style="font-size:12.5px;">reels-bot ${esc((latest.args || [latest.command]).join(" "))}</strong>
+          <span class="faint" style="font-size:12px;">${esc(latest.label || "")} · Started ${fmtTime(latest.started_at)}</span>
+          <div style="margin-left:auto;display:flex;gap:6px;">
+            <button class="btn btn-sm" id="dock-toggle">${state.jobDockExpanded ? "Hide Output" : "Show Output"} (${latest.line_count || 0})</button>
+            ${isRunning
+              ? `<button class="btn btn-danger btn-sm" id="dock-cancel">Stop</button>`
+              : `<button class="btn btn-sm" id="dock-dismiss">Dismiss</button>`}
+          </div>
+        </div>
+        ${state.jobDockExpanded ? `<div class="job-console" id="dock-console">${esc(lines || (isRunning ? "Waiting for output..." : "(no output)"))}</div>` : ""}
+      `;
+      const toggle = $("dock-toggle");
+      if (toggle) toggle.onclick = () => { state.jobDockExpanded = !state.jobDockExpanded; renderJobDock(); };
+      const cancelBtn = $("dock-cancel");
+      if (cancelBtn) cancelBtn.onclick = () => cancelJob(latest.id);
+      const dismissBtn = $("dock-dismiss");
+      if (dismissBtn) dismissBtn.onclick = () => { state.jobDockDismissedId = latest.id; renderJobDock(); };
+      const con = $("dock-console");
+      if (con) con.scrollTop = con.scrollHeight;
+    }
+
+    async function loadActiveTabData() {
+      if (state.tab === "ideas") {
+        const res = await api("/api/ideas?limit=250");
+        state.ideas = res.ideas || [];
+      } else if (state.tab === "posts") {
+        const [p, r] = await Promise.all([api("/api/posts?limit=100"), api("/api/reports")]);
+        state.posts = p.posts || [];
+        state.reports = r.reports || [];
+      } else if (state.tab === "logs") {
+        const qs = new URLSearchParams({ limit: "250", level: state.logFilter.level, q: state.logFilter.q });
+        state.logs = await api(`/api/logs?${qs}`);
+      } else if (state.tab === "system") {
+        const calls = [];
+        if (!state.healthChecks) calls.push(api("/api/health-checks").then((r) => { state.healthChecks = r.checks || []; }));
+        if (!state.scheduler) calls.push(api("/api/scheduler").then((r) => { state.scheduler = r; }));
+        if (calls.length) await Promise.all(calls);
+      } else if (state.tab === "overview" && !state.scheduler) {
+        api("/api/scheduler").then((r) => { state.scheduler = r; render(); }).catch(() => {});
+      }
+    }
+
+    function updateChrome() {
+      if (!state.overview) return;
+      const { kpis, system } = state.overview;
+      $("badge-videos").textContent = kpis.total_videos;
+      $("badge-ideas").textContent = kpis.ideas_total;
+      $("badge-posts").textContent = kpis.posts_published;
+
+      const modeChip = system.dry_run
+        ? `<span class="status-chip chip-amber"><span class="dot"></span>DRY RUN</span>`
+        : `<span class="status-chip chip-green"><span class="dot"></span>LIVE</span>`;
+      const pubChip = system.paused
+        ? `<span class="status-chip chip-red"><span class="dot"></span>PAUSED</span>`
+        : `<span class="status-chip chip-green"><span class="dot"></span>ACTIVE</span>`;
+      $("sidebar-status-chips").innerHTML = modeChip + pubChip;
+      $("sidebar-updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      $("btn-quit").style.display = system.desktop_mode ? "inline-flex" : "none";
+    }
+
+    // ------------------------------------------------------------- Views
+    function render() {
+      const titles = {
+        overview: "Overview",
+        videos: "Videos & Pipeline",
+        ideas: "Ideas Bank",
+        posts: "Posts & Weekly Reports",
+        logs: "Live Structured Logs",
+        system: "System & Safety Control",
+      };
+      $("page-title").textContent = titles[state.tab] || "Dashboard";
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
+
+      const root = $("view-root");
+      if (!state.overview) {
+        root.innerHTML = `<div class="empty">Loading...</div>`;
+        return;
+      }
+      if (state.tab === "overview") root.innerHTML = renderOverview();
+      else if (state.tab === "videos") root.innerHTML = renderVideos();
+      else if (state.tab === "ideas") root.innerHTML = renderIdeas();
+      else if (state.tab === "posts") root.innerHTML = renderPosts();
+      else if (state.tab === "logs") root.innerHTML = renderLogs();
+      else if (state.tab === "system") root.innerHTML = renderSystem();
+
+      bindViewEvents();
+    }
+
+    function renderOverview() {
+      const { system, kpis, funnel, platforms, usage_today, usage_trend } = state.overview;
+      const gem = system.gemini;
+      const gemPct = Math.min(100, Math.round((gem.calls_today / Math.max(1, gem.max_calls_per_day)) * 100));
+      const maxTrend = Math.max(1, ...usage_trend.map((d) => d.calls));
+
+      let banners = "";
+      if (system.paused) {
+        banners += `
+          <div class="banner banner-red">
+            <div>
+              <div class="banner-title">Kill Switch Active (${esc(system.pause_kind)})</div>
+              <div class="banner-desc">${esc(system.pause_reason || "Publishing is paused.")}${system.pause_until ? ` · Auto-lifts ${fmtTime(system.pause_until)}` : " · Requires manual resume"}</div>
+            </div>
+            <button class="btn btn-success" data-action="resume">Resume Publishing</button>
+          </div>`;
+      }
+      if (kpis.failed > 0) {
+        banners += `
+          <div class="banner banner-amber">
+            <div>
+              <div class="banner-title">${kpis.failed} video${kpis.failed > 1 ? "s" : ""} failed in pipeline</div>
+              <div class="banner-desc">Inspect the error trace or requeue directly from the Videos workspace.</div>
+            </div>
+            <button class="btn btn-sm" data-jump-state="failed">Inspect Failed</button>
+          </div>`;
+      }
+
+      const recentVids = state.videos.slice(0, 7);
+      const sched = state.scheduler;
+      const schedChip = sched
+        ? (sched.installed_count === sched.total
+            ? `<span class="status-chip chip-green" style="cursor:pointer;" data-goto="system">Auto-Schedule: ${sched.installed_count}/${sched.total} Active</span>`
+            : `<span class="status-chip chip-amber" style="cursor:pointer;" data-goto="system">Auto-Schedule: ${sched.installed_count}/${sched.total} Installed</span>`)
+        : "";
+
+      return `
+        ${banners}
+        <section class="launchpad">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:14px;">Quick Launchpad</strong>
+              ${schedChip}
+            </div>
+            <div class="faint" style="font-size:12px;margin-top:2px;">Trigger pipeline stages in one click with live output streaming.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" data-quick-job="produce">Produce 1 Video</button>
+            <button class="btn btn-sm" data-quick-job="publish-due">Publish Due</button>
+            <button class="btn btn-sm" data-quick-job="collect-stats">Collect Stats</button>
+            <button class="btn btn-sm" data-quick-job="doctor">Run Doctor</button>
+          </div>
+        </section>
+        <section class="grid-4" style="margin-bottom:16px;">
+          <div class="card kpi-card">
+            <div class="kpi-label">Total Videos</div>
+            <div class="kpi-value">${kpis.total_videos}</div>
+            <div class="kpi-meta">
+              <span>${kpis.posted} posted</span> ·
+              <span>${kpis.rejected} rejected</span> ·
+              <span>${kpis.failed} failed</span>
+            </div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Queue Ready</div>
+            <div class="kpi-value">${kpis.queued}</div>
+            <div class="kpi-meta">
+              <span>Rate: ${system.posts_per_day_effective}/day</span> ·
+              <span>Slots: ${esc(system.slots.join(", "))}</span>
+            </div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Gate Quality Avg</div>
+            <div class="kpi-value">${kpis.avg_gate_score !== null ? kpis.avg_gate_score.toFixed(1) : "—"}<span style="font-size:14px;color:var(--text-faint);font-weight:500;"> / 10</span></div>
+            <div class="kpi-meta">
+              <span>Target ≥ ${system.quality.gate_min_avg}</span> ·
+              <span>Pass rate: ${kpis.gate_pass_rate !== null ? kpis.gate_pass_rate + "%" : "—"}</span>
+            </div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Gemini Quota Today</div>
+            <div class="kpi-value">${gem.calls_today}<span style="font-size:14px;color:var(--text-faint);font-weight:500;"> / ${gem.max_calls_per_day}</span></div>
+            <div class="progress" style="margin:6px 0 6px;">
+              <div class="progress-fill" style="width:${gemPct}%;background:${gemPct > 85 ? "var(--red)" : gemPct > 65 ? "var(--amber)" : "var(--accent)"}"></div>
+            </div>
+            <div class="kpi-meta">
+              <span>All APIs: ${kpis.api_calls_today} calls</span> ·
+              <span style="color:${kpis.api_errors_today ? "var(--red)" : "var(--text-faint)"}">${kpis.api_errors_today} errors</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Pipeline Funnel</div>
+              <div class="card-sub">Click any stage to filter videos in that state</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <span class="status-chip chip-red" style="cursor:pointer;" data-jump-state="failed">Failed: ${kpis.failed}</span>
+              <span class="status-chip chip-muted" style="cursor:pointer;" data-jump-state="rejected">Rejected: ${kpis.rejected}</span>
+            </div>
+          </div>
+          <div class="funnel">
+            ${funnel.map((f) => `
+              <div class="funnel-step ${f.count > 0 ? "has-items" : ""}" data-jump-state="${esc(f.state)}">
+                <div class="funnel-num">${f.count}</div>
+                <div class="funnel-lbl">${esc(f.state.replace(/_/g, " "))}</div>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+
+        <section class="grid-asym">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Recent Videos</div>
+                <div class="card-sub">Click any item to preview video, gate scores &amp; script</div>
+              </div>
+              <button class="btn btn-sm" data-goto="videos">View All</button>
+            </div>
+            ${recentVids.length ? `
+              <div class="table-wrap" style="border:0;">
+                <table>
+                  <thead><tr><th>Video</th><th>Format</th><th>State</th><th>Gate</th><th>Preview</th></tr></thead>
+                  <tbody>
+                    ${recentVids.map((v) => `
+                      <tr class="clickable" data-open-video="${v.id}">
+                        <td>
+                          <div style="font-weight:600;">${esc(v.idea_name)}</div>
+                          <div class="faint mono" style="font-size:11.5px;">#${v.id} · ${esc(v.domain)}</div>
+                        </td>
+                        <td>${fmtChip(v.format)}</td>
+                        <td>${stateChip(v.state)}</td>
+                        <td>${miniGateHtml(v.latest_gate)}</td>
+                        <td>${v.has_render ? `<span class="status-chip chip-green">MP4 Ready</span>` : v.has_recording ? `<span class="status-chip chip-sky">Rec Only</span>` : `<span class="faint">—</span>`}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="empty">No videos produced yet. Run <code>reels-bot produce</code> to get started.</div>`}
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:16px;">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Platform Connections</div>
+                <button class="btn btn-sm" data-goto="system">Health</button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                ${platforms.map((p) => `
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);">
+                    <div>
+                      <div style="font-weight:600;text-transform:capitalize;">${esc(p.name)}</div>
+                      <div class="faint" style="font-size:11.5px;">${p.enabled ? "Enabled in config" : "Disabled"}</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      ${p.days_left !== null ? `<span class="mono faint" style="font-size:11.5px;">${p.days_left}d left</span>` : ""}
+                      ${p.signed_in
+                        ? `<span class="status-chip chip-green">Signed in</span>`
+                        : `<span class="status-chip ${p.enabled ? "chip-amber" : "chip-muted"}">${p.enabled ? "Needs auth" : "Off"}</span>`}
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">API Activity (7 Days)</div>
+                  <div class="card-sub">Calls vs errors across external services</div>
+                </div>
+              </div>
+              <div class="chart-bars">
+                ${usage_trend.map((d) => {
+                  const h = Math.max(4, Math.round((d.calls / maxTrend) * 84));
+                  const eh = d.errors ? Math.max(4, Math.round((d.errors / maxTrend) * 84)) : 0;
+                  return `
+                    <div class="chart-col" title="${d.day}: ${d.calls} calls, ${d.errors} errors">
+                      <div class="chart-bar-wrap">
+                        <div class="chart-bar" style="height:${h}px"></div>
+                        ${eh ? `<div class="chart-bar err" style="height:${eh}px"></div>` : ""}
+                      </div>
+                      <div class="chart-lbl">${d.day.slice(5)}</div>
+                    </div>`;
+                }).join("")}
+              </div>
+              ${usage_today.length ? `
+                <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px;">
+                  ${usage_today.map((u) => `<span class="status-chip chip-muted mono">${esc(u.service)}: ${u.calls}${u.errors ? ` (${u.errors} err)` : ""}</span>`).join("")}
+                </div>
+              ` : ""}
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function filteredVideos() {
+      const { state: st, format, q } = state.videoFilter;
+      const needle = q.trim().toLowerCase();
+      return state.videos.filter((v) => {
+        if (st !== "all") {
+          if (st === "in_progress") {
+            if (["queued", "posted", "failed", "rejected"].includes(v.state)) return false;
+          } else if (v.state !== st) return false;
+        }
+        if (format !== "all" && v.format !== format) return false;
+        if (needle) {
+          const hay = `${v.id} ${v.idea_name} ${v.domain} ${v.format} ${v.state} ${v.reject_reason || ""} ${v.last_error || ""}`.toLowerCase();
+          if (!hay.includes(needle)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderVideos() {
+      const list = filteredVideos();
+      const f = state.videoFilter;
+      const states = [
+        ["all", "All"],
+        ["queued", "Queued"],
+        ["in_progress", "In Progress"],
+        ["posted", "Posted"],
+        ["failed", "Failed"],
+        ["rejected", "Rejected"],
+      ];
+
+      let body = "";
+      if (!list.length) {
+        body = `<div class="card empty">No videos match the current filters.</div>`;
+      } else if (f.view === "board") {
+        const cols = [
+          { key: "in_progress", title: "In Progress", items: list.filter((v) => !["queued", "posted", "failed", "rejected"].includes(v.state)) },
+          { key: "queued", title: "Queued", items: list.filter((v) => v.state === "queued") },
+          { key: "posted", title: "Posted", items: list.filter((v) => v.state === "posted") },
+          { key: "issues", title: "Failed / Rejected", items: list.filter((v) => v.state === "failed" || v.state === "rejected") },
+        ];
+        body = `
+          <div class="kanban">
+            ${cols.map((c) => `
+              <div class="kanban-col">
+                <div class="kanban-head"><span>${c.title}</span><span class="mono">${c.items.length}</span></div>
+                ${c.items.length ? c.items.map((v) => `
+                  <div class="kanban-card" data-open-video="${v.id}">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                      <span class="mono faint" style="font-size:11.5px;">#${v.id}</span>
+                      ${stateChip(v.state)}
+                    </div>
+                    <div style="font-weight:650;margin-bottom:3px;">${esc(v.idea_name)}</div>
+                    <div class="faint" style="font-size:12px;margin-bottom:8px;">${esc(v.domain)} · ${esc(v.format)}</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      ${miniGateHtml(v.latest_gate)}
+                      ${v.has_render ? `<span class="status-chip chip-green" style="font-size:10.5px;">MP4</span>` : ""}
+                    </div>
+                    ${v.reject_reason || v.last_error ? `<div style="margin-top:8px;font-size:11.5px;color:var(--red);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v.reject_reason || v.last_error)}</div>` : ""}
+                  </div>
+                `).join("") : `<div class="faint" style="font-size:12px;text-align:center;padding:18px 4px;">Empty</div>`}
+              </div>
+            `).join("")}
+          </div>`;
+      } else {
+        body = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Tool / Idea</th>
+                  <th>Format &amp; Voice</th>
+                  <th>State</th>
+                  <th>Gate Score</th>
+                  <th>Diagnostics</th>
+                  <th>Media</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.map((v) => `
+                  <tr class="clickable" data-open-video="${v.id}">
+                    <td class="mono faint">#${v.id}</td>
+                    <td>
+                      <div style="font-weight:600;">${esc(v.idea_name)}</div>
+                      <div class="faint" style="font-size:12px;">${esc(v.domain)} · <span class="mono">${fmtTime(v.updated_at)}</span></div>
+                    </td>
+                    <td>
+                      ${fmtChip(v.format)}
+                      <div class="faint mono" style="font-size:11px;margin-top:3px;">${esc(v.voice || "no voice")}</div>
+                    </td>
+                    <td>
+                      ${stateChip(v.state)}
+                      ${v.slot_at ? `<div class="faint mono" style="font-size:11px;margin-top:3px;">Slot ${fmtTime(v.slot_at)}</div>` : ""}
+                    </td>
+                    <td>${miniGateHtml(v.latest_gate)}</td>
+                    <td style="max-width:280px;">
+                      ${v.reject_reason
+                        ? `<div style="color:var(--amber);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(v.reject_reason)}">${esc(v.reject_reason)}</div>`
+                        : v.last_error
+                        ? `<div style="color:var(--red);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(v.last_error)}">${esc(v.last_error)}</div>`
+                        : `<span class="faint">No errors</span>`}
+                    </td>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        ${v.has_render
+                          ? `<span class="status-chip chip-green">Play MP4${v.duration_s ? ` (${v.duration_s}s)` : ""}</span>`
+                          : v.has_recording
+                          ? `<span class="status-chip chip-sky">Recording</span>`
+                          : `<span class="faint">—</span>`}
+                        ${(v.state === "failed" || v.state === "rejected")
+                          ? `<button class="btn btn-sm" data-inline-retry="${v.id}" title="Reset to last good state">Retry</button>`
+                          : ""}
+                      </div>
+                    </td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>`;
+      }
+
+      return `
+        <div class="toolbar">
+          <div class="pills">
+            ${states.map(([k, lbl]) => `<button class="pill ${f.state === k ? "active" : ""}" data-vstate="${k}">${lbl}</button>`).join("")}
+          </div>
+          <select class="select" id="video-fmt-select">
+            <option value="all" ${f.format === "all" ? "selected" : ""}>All formats</option>
+            <option value="tool_spotlight" ${f.format === "tool_spotlight" ? "selected" : ""}>Tool Spotlight</option>
+            <option value="hidden_feature" ${f.format === "hidden_feature" ? "selected" : ""}>Hidden Feature</option>
+            <option value="three_tools" ${f.format === "three_tools" ? "selected" : ""}>Three Tools</option>
+            <option value="tool_vs_tool" ${f.format === "tool_vs_tool" ? "selected" : ""}>Tool vs Tool</option>
+          </select>
+          <input class="input search-input" id="video-search" value="${esc(f.q)}" placeholder="Filter by tool, domain, error..." />
+          <div style="margin-left:auto;display:flex;gap:4px;">
+            <button class="btn btn-sm ${f.view === "table" ? "btn-primary" : ""}" data-vview="table">Table</button>
+            <button class="btn btn-sm ${f.view === "board" ? "btn-primary" : ""}" data-vview="board">Board</button>
+          </div>
+        </div>
+        ${body}
+      `;
+    }
+
+    function renderIdeas() {
+      const f = state.ideaFilter;
+      const needle = f.q.trim().toLowerCase();
+      const list = state.ideas.filter((i) => {
+        if (f.status !== "all" && i.status !== f.status) return false;
+        if (f.source !== "all" && i.source !== f.source) return false;
+        if (needle && !`${i.name} ${i.domain} ${i.category || ""} ${i.skip_reason || ""}`.toLowerCase().includes(needle)) return false;
+        return true;
+      });
+
+      return `
+        <div class="toolbar">
+          <div class="pills">
+            ${[["all","All"],["new","New"],["selected","Selected"],["skipped","Skipped"]].map(([k,l]) =>
+              `<button class="pill ${f.status === k ? "active" : ""}" data-istatus="${k}">${l}</button>`).join("")}
+          </div>
+          <select class="select" id="idea-source-select">
+            <option value="all" ${f.source === "all" ? "selected" : ""}>All sources</option>
+            <option value="hackernews" ${f.source === "hackernews" ? "selected" : ""}>Hacker News</option>
+            <option value="producthunt" ${f.source === "producthunt" ? "selected" : ""}>Product Hunt</option>
+            <option value="github" ${f.source === "github" ? "selected" : ""}>GitHub</option>
+          </select>
+          <input class="input search-input" id="idea-search" value="${esc(f.q)}" placeholder="Search ideas, domains, categories..." />
+          <span class="faint mono" style="margin-left:auto;font-size:12px;">${list.length} ideas</span>
+        </div>
+        ${list.length ? `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>Tool</th><th>Source</th><th>AI Score</th><th>Format</th><th>Status</th><th>Notes</th></tr></thead>
+              <tbody>
+                ${list.map((i) => `
+                  <tr>
+                    <td class="mono faint">#${i.id}</td>
+                    <td>
+                      <div style="font-weight:600;"><a href="${esc(i.url)}" target="_blank" rel="noreferrer">${esc(i.name)}</a></div>
+                      <div class="faint" style="font-size:12px;">${esc(i.domain)}${i.category ? ` · ${esc(i.category)}` : ""}</div>
+                    </td>
+                    <td><span class="status-chip chip-muted">${esc(i.source)}</span></td>
+                    <td>
+                      ${i.ai_score !== null ? `
+                        <div style="display:flex;align-items:center;gap:8px;min-width:96px;">
+                          <div class="progress" style="flex:1;"><div class="progress-fill" style="width:${Math.min(100, i.ai_score * 10)}%;background:${i.ai_score >= 7 ? "var(--green)" : "var(--amber)"}"></div></div>
+                          <span class="mono" style="font-weight:600;">${Number(i.ai_score).toFixed(1)}</span>
+                        </div>` : `<span class="faint">—</span>`}
+                    </td>
+                    <td>${i.suggested_format ? fmtChip(i.suggested_format) : `<span class="faint">—</span>`}</td>
+                    <td>${stateChip(i.status)}</td>
+                    <td class="faint" style="max-width:240px;font-size:12px;">${esc(i.skip_reason || i.description?.slice(0, 90) || "—")}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="card empty">No ideas match your filters.</div>`}
+      `;
+    }
+
+    function renderPosts() {
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Published Posts</div>
+              <div class="card-sub">Cross-platform publishing history and collected engagement stats</div>
+            </div>
+          </div>
+          ${state.posts.length ? `
+            <div class="table-wrap" style="border:0;">
+              <table>
+                <thead><tr><th>Video</th><th>Platform</th><th>Status</th><th>Views</th><th>Likes / Comments</th><th>Perf</th><th>Posted</th></tr></thead>
+                <tbody>
+                  ${state.posts.map((p) => `
+                    <tr class="clickable" data-open-video="${p.video_id}">
+                      <td>
+                        <div style="font-weight:600;">${esc(p.idea_name)}</div>
+                        <div class="faint mono" style="font-size:11.5px;">#${p.video_id} · ${esc(p.format)}</div>
+                      </td>
+                      <td><span class="status-chip chip-muted" style="text-transform:capitalize;">${esc(p.platform)}</span></td>
+                      <td>
+                        ${stateChip(p.status)}
+                        ${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noreferrer" onclick="event.stopPropagation()" style="font-size:12px;margin-left:6px;">Open ↗</a>` : ""}
+                      </td>
+                      <td class="mono">${p.latest_stat ? p.latest_stat.views.toLocaleString() : "—"}</td>
+                      <td class="mono faint">${p.latest_stat ? `${p.latest_stat.likes} / ${p.latest_stat.comments}` : "—"}</td>
+                      <td class="mono">${p.performance !== null ? p.performance : "—"}</td>
+                      <td class="mono faint" style="font-size:12px;">${fmtTime(p.posted_at)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `<div class="empty">No posts published yet. Disable <code>dry_run</code> in <code>config.yaml</code> when ready for live publishing.</div>`}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Weekly Reports</div>
+              <div class="card-sub">Generated by <code>reels-bot collect-stats</code> into <code>data/reports/</code></div>
+            </div>
+          </div>
+          ${state.reports.length ? state.reports.map((r) => `
+            <details style="margin-bottom:10px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
+              <summary style="cursor:pointer;font-weight:600;" class="mono">${esc(r.name)} <span class="faint">(${fmtBytes(r.size_bytes)})</span></summary>
+              <div class="code-box" style="margin-top:10px;">${esc(r.content)}</div>
+            </details>
+          `).join("") : `<div class="empty">No weekly reports generated yet.</div>`}
+        </div>
+      `;
+    }
+
+    function renderLogs() {
+      const f = state.logFilter;
+      const entries = state.logs.entries || [];
+      return `
+        <div class="toolbar">
+          <div class="pills">
+            ${["ALL", "INFO", "WARNING", "ERROR"].map((lvl) =>
+              `<button class="pill ${f.level === lvl ? "active" : ""}" data-llevel="${lvl}">${lvl}</button>`).join("")}
+          </div>
+          <input class="input search-input" id="log-search" value="${esc(f.q)}" placeholder="Search event name, service, error..." />
+          <span class="faint mono" style="margin-left:auto;font-size:12px;">${entries.length} events · ${(state.logs.files || []).length} file(s)</span>
+        </div>
+        <div class="card" style="padding:0;overflow:hidden;">
+          ${entries.length ? entries.map((e, idx) => {
+            const lvl = String(e.level || "INFO").toUpperCase();
+            const cls = lvl === "ERROR" ? "chip-red" : lvl === "WARNING" ? "chip-amber" : "chip-sky";
+            const ts = (e.ts || "").slice(11, 19) || "—";
+            const meta = Object.entries(e)
+              .filter(([k]) => !["ts", "level", "msg", "_file"].includes(k))
+              .map(([k, v]) => `<span class="faint">${esc(k)}=</span><span class="mono">${esc(typeof v === "object" ? JSON.stringify(v) : v)}</span>`)
+              .join(" · ");
+            return `
+              <div class="log-row" data-log-idx="${idx}" style="cursor:pointer;">
+                <span class="mono faint">${esc(ts)}</span>
+                <span><span class="status-chip ${cls}" style="padding:1px 7px;font-size:10.5px;">${esc(lvl)}</span></span>
+                <div style="min-width:0;overflow-wrap:anywhere;">
+                  <strong class="mono">${esc(e.msg || "event")}</strong>
+                  ${meta ? `<div style="font-size:11.5px;margin-top:2px;">${meta}</div>` : ""}
+                </div>
+                <span class="mono faint" style="font-size:11.5px;">${e.duration_ms != null ? `${e.duration_ms}ms` : ""}</span>
+              </div>`;
+          }).join("") : `<div class="empty">No log entries found.</div>`}
+        </div>
+      `;
+    }
+
+    function renderSystem() {
+      const { system, killswitch_events } = state.overview;
+      const checks = state.healthChecks;
+      const sched = state.scheduler;
+      const recentJobs = state.jobs.recent || [];
+      return `
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Kill Switch &amp; Publishing Mode</div>
+                <div class="card-sub">Toggle Dry Run vs Live mode or halt publishing immediately</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                ${system.dry_run ? `<span class="status-chip chip-amber">DRY RUN</span>` : `<span class="status-chip chip-green">LIVE</span>`}
+                ${system.paused ? `<span class="status-chip chip-red">PAUSED</span>` : `<span class="status-chip chip-green">RUNNING</span>`}
+              </div>
+            </div>
+            <p class="muted" style="margin:0 0 14px;font-size:13px;">
+              ${system.paused
+                ? `Paused (${esc(system.pause_kind)}): ${esc(system.pause_reason)}.`
+                : system.dry_run
+                ? `Dry Run is ON — videos are produced and queued, but nothing is uploaded to social platforms.`
+                : `LIVE mode is ON — queued videos publish automatically at scheduled slots.`}
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${system.dry_run
+                ? `<button class="btn btn-primary" data-action="set-live">Switch to LIVE Mode</button>`
+                : `<button class="btn" data-action="set-dry">Switch to Dry Run</button>`}
+              ${system.paused
+                ? `<button class="btn btn-success" data-action="resume">Resume Publishing</button>`
+                : `<button class="btn btn-danger" data-action="open-pause">Pause Publishing</button>`}
+              <button class="btn" data-action="cleanup">Cleanup Old Work Folders</button>
+            </div>
+            ${killswitch_events.length ? `
+              <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">
+                <div class="faint" style="font-size:11.5px;font-weight:650;text-transform:uppercase;margin-bottom:8px;">Recent Kill-Switch Events</div>
+                ${killswitch_events.slice(0, 6).map((ev) => `
+                  <div style="font-size:12px;padding:5px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;">
+                    <span><strong>${esc(ev.kind)}</strong> — ${esc(ev.reason)}</span>
+                    <span class="mono faint">${fmtTime(ev.at)}</span>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Automatic Schedule (Windows Task Scheduler)</div>
+                <div class="card-sub">Hands-free background automation under <code>\\ReelsBot\\</code></div>
+              </div>
+              ${sched ? `<span class="status-chip ${sched.installed_count === sched.total ? "chip-green" : "chip-amber"}">${sched.installed_count}/${sched.total} Installed</span>` : ""}
+            </div>
+            ${sched ? `
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+                ${sched.tasks.map((t) => `
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;">
+                    <span class="mono" style="font-weight:600;">${esc(t.name)}</span>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      ${t.next_run ? `<span class="mono faint" style="font-size:11px;">Next: ${esc(t.next_run)}</span>` : ""}
+                      <span class="status-chip ${t.installed ? "chip-green" : "chip-muted"}">${esc(t.status)}</span>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <code style="font-size:11px;background:var(--bg);padding:6px 9px;border-radius:6px;border:1px solid var(--border);flex:1;overflow-x:auto;">${esc(sched.install_command)}</code>
+                <button class="btn btn-sm" data-copy="${esc(sched.install_command)}">Copy</button>
+              </div>
+            ` : `<div class="faint">Checking scheduled tasks...</div>`}
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Active Configuration</div>
+                <div class="card-sub">Loaded from <code>config.yaml</code> (secrets redacted)</div>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12.5px;">
+              <div><div class="faint">Mode</div><strong>${system.dry_run ? "Dry Run" : "Live"}</strong></div>
+              <div><div class="faint">Schedule</div><strong class="mono">${esc(system.slots.join(", "))} (${esc(system.audience_timezone)})</strong></div>
+              <div><div class="faint">Produce Time</div><strong class="mono">${esc(system.produce_at)} (${esc(system.timezone_local)})</strong></div>
+              <div><div class="faint">Alerts Channel</div><strong>${esc(system.alerts_channel)}</strong></div>
+              <div><div class="faint">Text Model</div><strong class="mono">${esc(system.gemini.text_model)}</strong></div>
+              <div><div class="faint">Judge Model</div><strong class="mono">${esc(system.gemini.judge_model)}</strong></div>
+              <div><div class="faint">Formats</div><strong>${esc(system.formats.join(", "))}</strong></div>
+              <div><div class="faint">Voices</div><strong class="mono">${esc(system.voices.join(", "))}</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Recent Background Runs</div>
+                <div class="card-sub">Jobs triggered from this Studio session</div>
+              </div>
+              <button class="btn btn-primary btn-sm" id="sys-open-run">+ Run</button>
+            </div>
+            ${recentJobs.length ? recentJobs.slice(0, 5).map((j) => `
+              <details style="margin-bottom:8px;border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+                <summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
+                  <span class="mono"><strong>${esc(j.command)}</strong> <span class="faint">${fmtTime(j.started_at)}</span></span>
+                  <span class="status-chip ${j.status === "succeeded" ? "chip-green" : j.status === "running" ? "chip-sky" : "chip-red"}">${esc(j.status)}</span>
+                </summary>
+                <div class="job-console" style="margin-top:8px;">${esc((j.output || []).join("\n") || "(no output)")}</div>
+              </details>
+            `).join("") : `<div class="empty" style="padding:20px;">No jobs run in this session yet. Click <strong>+ Run Process</strong> to start one.</div>`}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Environment &amp; Setup Health Checks</div>
+              <div class="card-sub">Same checks as <code>reels-bot doctor</code> for config, keys, tokens &amp; music assets</div>
+            </div>
+            <button class="btn btn-sm" data-action="recheck-health">Re-run Checks</button>
+          </div>
+          ${checks ? `
+            <div class="table-wrap" style="border:0;">
+              <table>
+                <thead><tr><th>Status</th><th>Check</th><th>Detail</th><th>Suggested Fix</th></tr></thead>
+                <tbody>
+                  ${checks.map((c) => `
+                    <tr>
+                      <td>${c.ok ? `<span class="status-chip chip-green">OK</span>` : c.required ? `<span class="status-chip chip-red">FAIL</span>` : `<span class="status-chip chip-amber">WARN</span>`}</td>
+                      <td style="font-weight:600;">${esc(c.name)}</td>
+                      <td class="mono faint" style="font-size:12px;">${esc(c.detail || "—")}</td>
+                      <td class="faint" style="font-size:12px;">${!c.ok ? esc(c.fix || "—") : "—"}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `<div class="empty">Running checks...</div>`}
+        </div>
+      `;
+    }
+
+    // --------------------------------------------------- Video Inspector Drawer
+    async function openVideoDrawer(videoId) {
+      state.drawerVideoId = videoId;
+      state.drawerTab = "gate";
+      state.drawerAssetId = null;
+      $("drawer-backdrop").classList.add("open");
+      $("video-drawer").classList.add("open");
+      $("drawer-body").innerHTML = `<div class="empty">Loading video #${videoId}...</div>`;
+      try {
+        const d = await api(`/api/videos/${videoId}`);
+        renderDrawer(d);
+      } catch (err) {
+        $("drawer-body").innerHTML = `<div class="empty" style="color:var(--red);">${esc(err.message)}</div>`;
+      }
+    }
+
+    function closeVideoDrawer() {
+      $("drawer-backdrop").classList.remove("open");
+      $("video-drawer").classList.remove("open");
+      // Stop any playing media
+      $("drawer-body").querySelectorAll("video, audio").forEach((m) => m.pause());
+      state.drawerVideoId = null;
+    }
+
+    function renderDrawer(d) {
+      $("drawer-vid-id").textContent = `#${d.id}`;
+      $("drawer-title").textContent = d.idea ? d.idea.name : `Video #${d.id}`;
+      $("drawer-state-pill").innerHTML = stateChip(d.state);
+      $("drawer-subtitle").innerHTML = d.idea
+        ? `<a href="${esc(d.idea.url)}" target="_blank" rel="noreferrer">${esc(d.idea.domain)} ↗</a> · ${esc(d.format)} · Voice: <span class="mono">${esc(d.voice || "none")}</span>`
+        : esc(d.format);
+
+      const retryBtn = $("drawer-retry-btn");
+      if (d.state === "failed" || d.state === "rejected") {
+        retryBtn.style.display = "inline-flex";
+        retryBtn.onclick = () => retryVideo(d.id);
+      } else {
+        retryBtn.style.display = "none";
+      }
+
+      const playable = (d.assets || []).filter((a) => a.media_url && ["render", "recording", "voice", "broll"].includes(a.kind));
+      const defaultAsset = playable.find((a) => a.kind === "render") || playable.find((a) => a.kind === "recording") || playable[0] || null;
+      const activeAsset = playable.find((a) => a.id === state.drawerAssetId) || defaultAsset;
+
+      let mediaHtml = "";
+      if (activeAsset) {
+        const isAudio = activeAsset.kind === "voice" || activeAsset.filename.endsWith(".wav") || activeAsset.filename.endsWith(".mp3");
+        mediaHtml = `
+          <div class="media-stage">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;width:100%;justify-content:space-between;align-items:center;">
+              <div class="pills">
+                ${playable.map((a) => `
+                  <button class="pill ${a.id === activeAsset.id ? "active" : ""}" data-pick-asset="${a.id}">
+                    ${esc(a.kind)} (${esc(a.filename)})
+                  </button>
+                `).join("")}
+              </div>
+              <span class="mono faint" style="font-size:11.5px;">${fmtBytes(activeAsset.size_bytes)}${activeAsset.duration_s ? ` · ${activeAsset.duration_s}s` : ""}</span>
+            </div>
+            ${isAudio
+              ? `<audio controls preload="metadata" src="${esc(activeAsset.media_url)}"></audio>`
+              : `<video controls preload="metadata" src="${esc(activeAsset.media_url)}"></video>`}
+          </div>`;
+      }
+
+      const diagHtml = (d.reject_reason || d.last_error) ? `
+        <div class="banner ${d.last_error ? "banner-red" : "banner-amber"}" style="margin-bottom:14px;">
+          <div style="min-width:0;overflow-wrap:anywhere;">
+            ${d.reject_reason ? `<div class="banner-title">Rejected: ${esc(d.reject_reason)}</div>` : ""}
+            ${d.last_error ? `<div class="banner-desc mono" style="margin-top:4px;">${esc(d.last_error)}</div>` : ""}
+          </div>
+        </div>` : "";
+
+      let tabBody = "";
+      if (state.drawerTab === "gate") {
+        if (!d.gate_scores.length) {
+          tabBody = `<div class="empty">No quality gate scores recorded for this video yet.</div>`;
+        } else {
+          tabBody = d.gate_scores.map((g) => {
+            const axes = [
+              ["Hook", g.hook, g.reasons?.hook],
+              ["Clarity", g.clarity, g.reasons?.clarity],
+              ["Usefulness", g.usefulness, g.reasons?.usefulness],
+              ["Visual", g.visual, g.reasons?.visual],
+            ];
+            return `
+              <div class="card" style="margin-bottom:12px;">
+                <div class="card-header" style="margin-bottom:10px;">
+                  <div>
+                    <strong>Attempt #${g.attempt}</strong>
+                    <span class="mono faint" style="margin-left:8px;">Avg ${g.avg.toFixed(2)} / 10</span>
+                  </div>
+                  ${g.passed ? `<span class="status-chip chip-green">PASSED</span>` : `<span class="status-chip chip-red">FAILED</span>`}
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                  ${axes.map(([label, score, reason]) => `
+                    <div>
+                      <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:3px;">
+                        <span>${label}</span>
+                        <span class="mono" style="font-weight:650;color:${score >= 7 ? "var(--green)" : score >= 5 ? "var(--amber)" : "var(--red)"}">${score.toFixed(1)} / 10</span>
+                      </div>
+                      <div class="progress"><div class="progress-fill" style="width:${score * 10}%;background:${score >= 7 ? "var(--green)" : score >= 5 ? "var(--amber)" : "var(--red)"}"></div></div>
+                      ${reason ? `<div class="faint" style="font-size:11.5px;margin-top:3px;">${esc(reason)}</div>` : ""}
+                    </div>
+                  `).join("")}
+                </div>
+              </div>`;
+          }).join("");
+        }
+      } else if (state.drawerTab === "script") {
+        if (!d.script) {
+          tabBody = `<div class="empty">No script JSON stored yet.</div>`;
+        } else if (state.drawerScriptRaw) {
+          tabBody = `
+            <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+              <button class="btn btn-sm" id="toggle-script-raw">Formatted View</button>
+            </div>
+            <div class="code-box">${esc(JSON.stringify(d.script, null, 2))}</div>`;
+        } else {
+          const sc = d.script;
+          const beats = Array.isArray(sc.beats) ? sc.beats : Array.isArray(sc.scenes) ? sc.scenes : Array.isArray(sc.segments) ? sc.segments : [];
+          tabBody = `
+            <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+              <button class="btn btn-sm" id="toggle-script-raw">Raw JSON</button>
+            </div>
+            ${sc.title ? `<div class="script-card"><div class="faint" style="font-size:11px;text-transform:uppercase;">Title</div><div style="font-weight:650;font-size:14.5px;margin-top:2px;">${esc(sc.title)}</div></div>` : ""}
+            ${sc.hook ? `<div class="script-card"><div class="faint" style="font-size:11px;text-transform:uppercase;">Hook</div><div style="margin-top:2px;">${esc(sc.hook)}</div></div>` : ""}
+            ${beats.length ? beats.map((b, idx) => `
+              <div class="script-card">
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:4px;">
+                  <strong style="color:var(--accent-hover);">Segment ${idx + 1}${b.kind ? ` · ${esc(b.kind)}` : ""}</strong>
+                  ${b.visual ? `<span class="faint">${esc(b.visual)}</span>` : ""}
+                </div>
+                <div>${esc(typeof b === "string" ? b : b.text || b.narration || b.line || JSON.stringify(b))}</div>
+              </div>
+            `).join("") : ""}
+            ${sc.cta ? `<div class="script-card"><div class="faint" style="font-size:11px;text-transform:uppercase;">Call to Action</div><div style="margin-top:2px;">${esc(sc.cta)}</div></div>` : ""}
+            ${Array.isArray(sc.hashtags) && sc.hashtags.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${sc.hashtags.map((h) => `<span class="status-chip chip-muted mono">${esc(h)}</span>`).join("")}</div>` : ""}
+          `;
+        }
+      } else if (state.drawerTab === "timeline") {
+        tabBody = d.history.length ? `
+          <div class="timeline">
+            ${d.history.map((h) => `
+              <div class="tl-item">
+                <div class="tl-dot"></div>
+                <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;">
+                  <span><span class="mono faint">${esc(h.from_state || "init")}</span> → <strong>${esc(h.to_state)}</strong></span>
+                  <span class="mono faint" style="font-size:11.5px;">${fmtTime(h.created_at)}</span>
+                </div>
+                ${h.note ? `<div class="faint" style="font-size:12px;margin-top:2px;">${esc(h.note)}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>` : `<div class="empty">No state transitions recorded.</div>`;
+      } else if (state.drawerTab === "assets") {
+        tabBody = d.assets.length ? `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Kind</th><th>File</th><th>Size</th><th>Duration</th><th>Status</th></tr></thead>
+              <tbody>
+                ${d.assets.map((a) => `
+                  <tr>
+                    <td><span class="status-chip chip-muted">${esc(a.kind)}</span></td>
+                    <td class="mono" style="font-size:12px;">${esc(a.filename)}</td>
+                    <td class="mono faint">${fmtBytes(a.size_bytes)}</td>
+                    <td class="mono faint">${a.duration_s != null ? a.duration_s + "s" : "—"}</td>
+                    <td>${a.exists ? `<span class="status-chip chip-green">On Disk</span>` : `<span class="status-chip chip-red">Missing</span>`}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>` : `<div class="empty">No assets recorded.</div>`;
+      }
+
+      $("drawer-body").innerHTML = `
+        ${mediaHtml}
+        ${diagHtml}
+        <div class="subtabs">
+          <button class="subtab ${state.drawerTab === "gate" ? "active" : ""}" data-dtab="gate">Gate Scores (${d.gate_scores.length})</button>
+          <button class="subtab ${state.drawerTab === "script" ? "active" : ""}" data-dtab="script">Script</button>
+          <button class="subtab ${state.drawerTab === "timeline" ? "active" : ""}" data-dtab="timeline">Timeline (${d.history.length})</button>
+          <button class="subtab ${state.drawerTab === "assets" ? "active" : ""}" data-dtab="assets">Assets (${d.assets.length})</button>
+        </div>
+        ${tabBody}
+      `;
+
+      $("drawer-body").querySelectorAll("[data-dtab]").forEach((btn) => {
+        btn.onclick = () => { state.drawerTab = btn.dataset.dtab; renderDrawer(d); };
+      });
+      $("drawer-body").querySelectorAll("[data-pick-asset]").forEach((btn) => {
+        btn.onclick = () => { state.drawerAssetId = Number(btn.dataset.pickAsset); renderDrawer(d); };
+      });
+      const rawBtn = $("toggle-script-raw");
+      if (rawBtn) rawBtn.onclick = () => { state.drawerScriptRaw = !state.drawerScriptRaw; renderDrawer(d); };
+    }
+
+    // ------------------------------------------------------------- Actions
+    async function resumePublishing() {
+      try {
+        const res = await api("/api/actions/resume", { method: "POST" });
+        toast(res.message || "Publishing resumed", "success");
+        await loadCore();
+      } catch (err) { toast(err.message, "error"); }
+    }
+
+    async function pausePublishing(kind, reason) {
+      try {
+        const res = await api("/api/actions/pause", { method: "POST", body: JSON.stringify({ kind, reason }) });
+        toast(res.message || "Publishing paused", "success");
+        $("pause-modal").classList.remove("open");
+        await loadCore();
+      } catch (err) { toast(err.message, "error"); }
+    }
+
+    async function retryVideo(videoId) {
+      try {
+        const res = await api("/api/actions/retry-video", { method: "POST", body: JSON.stringify({ video_id: videoId }) });
+        toast(res.message || "Video requeued", "success");
+        await loadCore();
+        if (state.drawerVideoId === videoId) await openVideoDrawer(videoId);
+      } catch (err) { toast(err.message, "error"); }
+    }
+
+    async function runCleanup() {
+      try {
+        const res = await api("/api/actions/cleanup", { method: "POST" });
+        toast(res.message || "Cleanup complete", "success");
+        await loadCore();
+      } catch (err) { toast(err.message, "error"); }
+    }
+
+    async function setDryRun(enabled) {
+      if (!enabled && !window.confirm("Switch to LIVE publishing mode? Queued videos will be uploaded to enabled platforms.")) {
+        return;
+      }
+      try {
+        const res = await api("/api/actions/set-dry-run", {
+          method: "POST",
+          body: JSON.stringify({ dry_run: enabled }),
+        });
+        toast(res.message || "Mode updated", "success");
+        await loadCore();
+      } catch (err) { toast(err.message, "error"); }
+    }
+
+    // --------------------------------------------------------- Event Binding
+    function bindViewEvents() {
+      document.querySelectorAll("[data-open-video]").forEach((el) => {
+        el.onclick = () => openVideoDrawer(Number(el.dataset.openVideo));
+      });
+      document.querySelectorAll("[data-inline-retry]").forEach((el) => {
+        el.onclick = (e) => { e.stopPropagation(); retryVideo(Number(el.dataset.inlineRetry)); };
+      });
+      document.querySelectorAll("[data-quick-job]").forEach((el) => {
+        el.onclick = () => {
+          const cmd = el.dataset.quickJob;
+          startJob(cmd, cmd === "produce" ? { count: 1 } : {});
+        };
+      });
+      document.querySelectorAll("[data-copy]").forEach((el) => {
+        el.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(el.dataset.copy);
+            toast("Copied command to clipboard", "success");
+          } catch (_) { toast("Copy failed", "error"); }
+        };
+      });
+      const sysRun = $("sys-open-run");
+      if (sysRun) sysRun.onclick = () => $("run-modal").classList.add("open");
+      document.querySelectorAll("[data-action='set-live']").forEach((el) => el.onclick = () => setDryRun(false));
+      document.querySelectorAll("[data-action='set-dry']").forEach((el) => el.onclick = () => setDryRun(true));
+      document.querySelectorAll("[data-goto]").forEach((el) => {
+        el.onclick = () => switchTab(el.dataset.goto);
+      });
+      document.querySelectorAll("[data-jump-state]").forEach((el) => {
+        el.onclick = () => {
+          state.videoFilter.state = el.dataset.jumpState;
+          switchTab("videos");
+        };
+      });
+      document.querySelectorAll("[data-action='resume']").forEach((el) => el.onclick = resumePublishing);
+      document.querySelectorAll("[data-action='open-pause']").forEach((el) => {
+        el.onclick = () => { $("pause-modal").classList.add("open"); $("pause-reason").focus(); };
+      });
+      document.querySelectorAll("[data-action='cleanup']").forEach((el) => el.onclick = runCleanup);
+      document.querySelectorAll("[data-action='recheck-health']").forEach((el) => {
+        el.onclick = async () => {
+          state.healthChecks = null;
+          render();
+          const res = await api("/api/health-checks");
+          state.healthChecks = res.checks || [];
+          render();
+          toast("Health checks updated", "success");
+        };
+      });
+
+      // Videos filters
+      document.querySelectorAll("[data-vstate]").forEach((b) => {
+        b.onclick = () => { state.videoFilter.state = b.dataset.vstate; render(); };
+      });
+      document.querySelectorAll("[data-vview]").forEach((b) => {
+        b.onclick = () => { state.videoFilter.view = b.dataset.vview; render(); };
+      });
+      const vFmt = $("video-fmt-select");
+      if (vFmt) vFmt.onchange = () => { state.videoFilter.format = vFmt.value; render(); };
+      const vSearch = $("video-search");
+      if (vSearch) vSearch.oninput = () => {
+        state.videoFilter.q = vSearch.value;
+        const pos = vSearch.selectionStart;
+        render();
+        const el = $("video-search");
+        if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+      };
+
+      // Ideas filters
+      document.querySelectorAll("[data-istatus]").forEach((b) => {
+        b.onclick = () => { state.ideaFilter.status = b.dataset.istatus; render(); };
+      });
+      const iSrc = $("idea-source-select");
+      if (iSrc) iSrc.onchange = () => { state.ideaFilter.source = iSrc.value; render(); };
+      const iSearch = $("idea-search");
+      if (iSearch) iSearch.oninput = () => {
+        state.ideaFilter.q = iSearch.value;
+        const pos = iSearch.selectionStart;
+        render();
+        const el = $("idea-search");
+        if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+      };
+
+      // Logs filters
+      document.querySelectorAll("[data-llevel]").forEach((b) => {
+        b.onclick = async () => {
+          state.logFilter.level = b.dataset.llevel;
+          await loadActiveTabData();
+          render();
+        };
+      });
+      const lSearch = $("log-search");
+      if (lSearch) {
+        let timer;
+        lSearch.oninput = () => {
+          state.logFilter.q = lSearch.value;
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            const pos = lSearch.selectionStart;
+            await loadActiveTabData();
+            render();
+            const el = $("log-search");
+            if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+          }, 220);
+        };
+      }
+      document.querySelectorAll("[data-log-idx]").forEach((row) => {
+        row.onclick = () => {
+          const existing = row.querySelector(".log-json");
+          if (existing) { existing.remove(); return; }
+          const entry = state.logs.entries[Number(row.dataset.logIdx)];
+          const pre = document.createElement("div");
+          pre.className = "log-json";
+          pre.textContent = JSON.stringify(entry, null, 2);
+          row.appendChild(pre);
+        };
+      });
+    }
+
+    async function switchTab(tab) {
+      state.tab = tab;
+      await loadActiveTabData();
+      render();
+    }
+
+    // -------------------------------------------------------- Command Palette
+    function openCmdPalette() {
+      $("cmd-modal").classList.add("open");
+      $("cmd-input").value = "";
+      renderCmdResults("");
+      $("cmd-input").focus();
+    }
+    function closeCmdPalette() { $("cmd-modal").classList.remove("open"); }
+
+    function renderCmdResults(q) {
+      const needle = q.trim().toLowerCase();
+      const items = [
+        { label: "Run: Produce 1 Video", hint: "Process", run: () => startJob("produce", { count: 1 }) },
+        { label: "Run: Publish Due", hint: "Process", run: () => startJob("publish-due") },
+        { label: "Run: Collect Stats", hint: "Process", run: () => startJob("collect-stats") },
+        { label: "Run: Full Doctor Diagnostics", hint: "Process", run: () => startJob("doctor") },
+        { label: "Go to Overview", hint: "Tab", run: () => switchTab("overview") },
+        { label: "Go to Videos & Pipeline", hint: "Tab", run: () => switchTab("videos") },
+        { label: "Go to Ideas Bank", hint: "Tab", run: () => switchTab("ideas") },
+        { label: "Go to Posts & Reports", hint: "Tab", run: () => switchTab("posts") },
+        { label: "Go to Live Logs", hint: "Tab", run: () => switchTab("logs") },
+        { label: "Go to System & Safety", hint: "Tab", run: () => switchTab("system") },
+        { label: "Toggle Light / Dark Theme", hint: "Action", run: toggleTheme },
+        { label: "Refresh Dashboard Data", hint: "Action", run: loadCore },
+        ...state.videos.slice(0, 20).map((v) => ({
+          label: `Video #${v.id} — ${v.idea_name} (${v.state})`,
+          hint: v.format,
+          run: () => openVideoDrawer(v.id),
+        })),
+      ].filter((it) => !needle || it.label.toLowerCase().includes(needle) || it.hint.toLowerCase().includes(needle));
+
+      const box = $("cmd-results");
+      box.innerHTML = items.length ? items.map((it, i) => `
+        <div class="cmd-item" data-cmd-i="${i}">
+          <span>${esc(it.label)}</span>
+          <span class="faint mono" style="font-size:11.5px;">${esc(it.hint)}</span>
+        </div>
+      `).join("") : `<div class="empty" style="padding:22px;">No matching commands or videos</div>`;
+      box.querySelectorAll("[data-cmd-i]").forEach((el) => {
+        el.onclick = () => { closeCmdPalette(); items[Number(el.dataset.cmdI)].run(); };
+      });
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      const next = cur === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("reels_bot_theme", next);
+    }
+
+    // -------------------------------------------------------------- Bootstrap
+    (function init() {
+      const savedTheme = localStorage.getItem("reels_bot_theme");
+      if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+
+      document.querySelectorAll(".nav-btn").forEach((b) => {
+        b.onclick = () => switchTab(b.dataset.tab);
+      });
+      $("btn-refresh").onclick = () => { loadCore(); toast("Refreshed"); };
+      $("btn-theme").onclick = toggleTheme;
+      $("btn-quit").onclick = async () => {
+        try {
+          await api("/api/actions/shutdown", { method: "POST" });
+          toast("Shutting down reels-bot Studio...", "info");
+          setTimeout(() => window.close(), 300);
+        } catch (err) { toast(err.message, "error"); }
+      };
+      $("btn-cmd").onclick = openCmdPalette;
+      $("btn-run-modal").onclick = () => $("run-modal").classList.add("open");
+      $("run-close").onclick = () => $("run-modal").classList.remove("open");
+      $("run-modal").onclick = (e) => { if (e.target === $("run-modal")) $("run-modal").classList.remove("open"); };
+      document.querySelectorAll("[data-run-cmd]").forEach((btn) => {
+        btn.onclick = () => {
+          const cmd = btn.dataset.runCmd;
+          const extra = cmd === "produce" ? { count: Number($("run-produce-count").value || 1) } : {};
+          startJob(cmd, extra);
+        };
+      });
+      $("btn-auto-refresh").onclick = () => {
+        state.autoRefresh = !state.autoRefresh;
+        $("auto-refresh-label").textContent = state.autoRefresh ? "ON" : "OFF";
+      };
+      $("drawer-close-btn").onclick = closeVideoDrawer;
+      $("drawer-backdrop").onclick = closeVideoDrawer;
+      $("cmd-modal").onclick = (e) => { if (e.target === $("cmd-modal")) closeCmdPalette(); };
+      $("cmd-input").oninput = (e) => renderCmdResults(e.target.value);
+      $("pause-cancel").onclick = () => $("pause-modal").classList.remove("open");
+      $("pause-modal").onclick = (e) => { if (e.target === $("pause-modal")) $("pause-modal").classList.remove("open"); };
+      $("pause-confirm").onclick = () => pausePublishing($("pause-kind").value, $("pause-reason").value);
+
+      document.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          openCmdPalette();
+        } else if (e.key === "Escape") {
+          closeCmdPalette();
+          $("run-modal").classList.remove("open");
+          $("pause-modal").classList.remove("open");
+          if (state.drawerVideoId !== null) closeVideoDrawer();
+        }
+      });
+
+      loadCore();
+      setInterval(() => {
+        if (state.autoRefresh && !document.hidden) loadCore({ silent: true });
+      }, 15000);
+      setInterval(() => {
+        if (!document.hidden && state.jobs.running_count > 0) pollJobs();
+      }, 2000);
+    })();
+  </script>
+</body>
+</html>

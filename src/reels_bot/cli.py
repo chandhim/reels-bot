@@ -276,5 +276,21 @@ def cleanup() -> None:
     typer.echo(f"Removed {_app_for(settings).cleanup()} work folder(s).")
 
 
+@app.command()
+def dashboard(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address (default: localhost only)."),
+    port: int = typer.Option(8765, "--port", help="Port to listen on."),
+    no_open: bool = typer.Option(False, "--no-open", help="Do not open a browser tab automatically."),
+) -> None:
+    """Launch the local web admin dashboard."""
+    from reels_bot.dashboard import DashboardData, serve_dashboard
+
+    settings = _settings()
+    repo = Repo.open(settings.paths.db)
+    data = DashboardData(settings, repo)
+    typer.echo(f"Starting reels-bot Admin Dashboard at http://{host}:{port}  (Ctrl+C to stop)")
+    serve_dashboard(data, host=host, port=port, open_browser=not no_open)
+
+
 if __name__ == "__main__":  # pragma: no cover
     app()

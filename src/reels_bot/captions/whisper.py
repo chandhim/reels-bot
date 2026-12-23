@@ -2,10 +2,40 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
 from reels_bot.interfaces import Word
+
+SAMPLE_RATE = 16_000
+
+
+def decode_audio(audio: Path) -> Any:
+    """Decode to 16 kHz mono float32 with FFmpeg.
+
+    faster-whisper's own decoder uses PyAV with an argument newer PyAV releases removed,
+    so we decode ourselves and pass the samples in.
+    """
+    import numpy as np
+
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        str(audio),
+        "-f",
+        "s16le",
+        "-ac",
+        "1",
+        "-ar",
+        str(SAMPLE_RATE),
+        "-",
+    ]
+    out = subprocess.run(cmd, capture_output=True, check=True, timeout=300).stdout
+    return np.frombuffer(out, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 class WhisperTranscriber:
@@ -21,7 +51,9 @@ class WhisperTranscriber:
         return self._model
 
     def transcribe(self, audio: Path) -> list[Word]:
-        segments, _info = self._get().transcribe(str(audio), language="en", word_timestamps=True, vad_filter=False)
+        segments, _info = self._get().transcribe(
+            decode_audio(audio), language="en", word_timestamps=True, vad_filter=False
+        )
         words: list[Word] = []
         for segment in segments:
             for w in segment.words or []:
