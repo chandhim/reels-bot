@@ -348,6 +348,67 @@ def test_broll_credit_in_caption() -> None:
     assert "Stock video: Jane (Pexels), Bob (Pixabay)" in caption
 
 
+def test_hashtags_lead_with_the_tool_name_and_keep_the_channel_tag() -> None:
+    from reels_bot.publish.common import final_hashtags
+
+    tags = final_hashtags(["#MeetingNotes", "#Productivity"], ["Compunity"], ["#AITools"])
+    assert tags[0] == "#Compunity"  # YouTube shows the first three above the title
+    assert tags == ["#Compunity", "#MeetingNotes", "#Productivity", "#AITools"]
+
+
+def test_hashtags_drop_case_duplicates_shorts_and_punctuation() -> None:
+    from reels_bot.publish.common import final_hashtags
+
+    tags = final_hashtags(["#AItools", "#Shorts", "#time-tracking", "#heytimer", "#"], ["HeyTimer"], ["#AITools"])
+    assert tags == ["#HeyTimer", "#timetracking", "#AITools"]
+
+
+def test_hashtags_cover_both_tools_and_stay_within_the_limit() -> None:
+    from reels_bot.publish.common import MAX_HASHTAGS, final_hashtags
+
+    script_tags = ["#One", "#Two", "#Three", "#Four", "#Five"]
+    tags = final_hashtags(script_tags, ["Heytimer", "Technic dev"], ["#AITools"])
+    assert len(tags) == MAX_HASHTAGS
+    assert tags[:2] == ["#Heytimer", "#TechnicDev"] and tags[-1] == "#AITools"
+
+
+@pytest.mark.parametrize(
+    ("name", "domain", "brand"),
+    [
+        ("HeyTimer", "heytimer.app", "HeyTimer"),  # short name: keep its spelling
+        ("Technic dev", "technic.dev", "Technic dev"),
+        ("Kyde: A deterministic anomaly detector for AI agents", "kyde.com", "Kyde"),  # headline: brand from site
+        ("A deterministic anomaly detector for nondeterministic AI agents", "kyde.com", "Kyde"),
+        ("Transcribe meetings with local AI", "compunity.ai", "Compunity"),
+        ("Show off your side project with this long headline", "coolapp.github.io", "Coolapp"),
+        ("A tracker of what changes in AI tools", "www.example.co.uk", "Example"),
+    ],
+)
+def test_brand_name_prefers_a_short_name_else_the_domain(name: str, domain: str, brand: str) -> None:
+    from reels_bot.publish.common import brand_name
+
+    assert brand_name(name, domain) == brand
+
+
+def test_caption_and_youtube_tags_use_the_final_hashtags(env: Env) -> None:
+    env.sources = [FakeSource("hackernews", candidates(1))]
+    bot = env.app()
+    video = bot.produce(count=1)[-1]
+    from reels_bot.publish.common import tool_hashtag
+
+    tool = bot.producer.brands_of(video)[0]
+    tool_tag = tool_hashtag(tool)
+    caption = bot.producer.caption_for(video)
+    request = bot.publisher.request_for(video, "youtube")
+    assert tool_tag in caption and "#AITools" in caption
+    assert request.tags[0] == tool_tag.lstrip("#") and tool in request.tags
+
+
+def test_prompt_asks_for_content_and_discovery_hashtags() -> None:
+    text = (ROOT / "src/reels_bot/script/prompts/script.txt").read_text(encoding="utf-8")
+    assert "tool's name" in text and "people search" in text and "#Shorts" in text
+
+
 PIXABAY_HIT = {
     "id": 125,
     "pageURL": "https://pixabay.com/videos/id-125/",

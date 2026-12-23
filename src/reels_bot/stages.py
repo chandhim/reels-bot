@@ -19,7 +19,7 @@ from reels_bot.interfaces import PageBlocked, PointTiming, Word
 from reels_bot.ops.killswitch import KillSwitch
 from reels_bot.ops.log import log_event
 from reels_bot.ops.scheduler import next_free_slot
-from reels_bot.publish.common import build_caption, with_utm
+from reels_bot.publish.common import brand_name, build_caption, final_hashtags, with_utm
 from reels_bot.qa import checks
 from reels_bot.qa.duplicates import RECENT_POSTED, is_duplicate, pack, unpack
 from reels_bot.qa.factcheck import check_facts, split_sentences, unsupported
@@ -224,13 +224,19 @@ class Producer:
             links.append(with_utm(self.cfg.link_in_bio_url, video.id))
         return links
 
+    def brands_of(self, video: Video) -> list[str]:
+        return [brand_name(str(t["name"]), str(t.get("domain", ""))) for t in self.tools_of(video)]
+
+    def hashtags_for(self, video: Video) -> list[str]:
+        return final_hashtags(self.script_of(video).hashtags, self.brands_of(video), self.cfg.channel_hashtags)
+
     def caption_for(self, video: Video) -> str:
         script = self.script_of(video)
         metas = [json.loads(a.meta_json) for a in self.repo.assets(video.id, "broll")]
         credits = [(str(m.get("creator", "")), str(m.get("source", "pexels"))) for m in metas]
         return build_caption(
             script.caption,
-            script.hashtags,
+            self.hashtags_for(video),
             self.links_for(video),
             self.has_affiliate(video),
             [c for c in credits if c[0]],

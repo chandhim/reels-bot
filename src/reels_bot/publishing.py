@@ -42,12 +42,13 @@ class PublishService:
         render = self.repo.assets(video.id, "render")[-1]
         title = youtube_title(script.title) if platform == "youtube" else script.title
         links = self.producer.links_for(video)
+        tool_names = self.producer.brands_of(video)
         return PublishRequest(
             video_id=video.id,
             path=Path(render.path),
             title=title,
             description=self.producer.caption_for(video),
-            tags=[t.lstrip("#") for t in script.hashtags],
+            tags=list(dict.fromkeys([t.lstrip("#") for t in self.producer.hashtags_for(video)] + tool_names)),
             ai_label=self.cfg.ai_label.synthetic_voice_counts_as_ai,
             link=links[0] if links else "",
         )

@@ -22,7 +22,11 @@ Rules:
 7. Total spoken words in hook + all point narrations + cta must be between 75 and 110: aim for about 90 (hook about 8, each point narration about 22, cta about 10). Count the words before answering.
 8. "title": at most 70 characters, no hashtags, no clickbait.
 9. "caption": at most 300 characters, plain and helpful.{{caption_extra}}
-10. "hashtags": 3 to 5, each starting with #.
+10. "hashtags": 3 to 5, each starting with #, written in CamelCase with no spaces, in this order:
+   - the tool's name as one tag (e.g. #Kyde); for two or three tools, one tag per tool;
+   - 1 or 2 tags for what this video shows, in the words people search when they have that problem (e.g. #MeetingNotes, #TimeTracking); only topics the narration really covers;
+   - 1 broad, popular tag for the audience (e.g. #Productivity, #ArtificialIntelligence, #CodingTools).
+   No #Shorts (added automatically), no made-up or trending tags that do not match the video.
 11. "broll_queries": exactly 2 short stock-video search phrases (no brand names), e.g. "person typing laptop".
 12. "format": "{{format}}".
 {{examples}}{{feedback}}
