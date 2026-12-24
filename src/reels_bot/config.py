@@ -99,6 +99,8 @@ class AiLabelConfig(_Strict):
 
 class AppConfig(_Strict):
     dry_run: bool = True
+    review_scripts: bool = False  # hold each new script until a person approves it
+    require_approval: bool = False  # hold queued videos until a person approves them
     timezone_local: str = "Asia/Colombo"
     audience_timezone: str = "America/New_York"
     posts_per_day: int = Field(default=1, ge=1, le=2)

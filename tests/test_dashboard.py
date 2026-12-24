@@ -80,11 +80,11 @@ def test_dashboard_data_and_actions(env: Env) -> None:
     assert data.resume_publishing()["lifted"] is True
     assert data.overview()["system"]["paused"] is False
 
-    # Retry failed video -> transitions back to last_good_state (scripted)
-    retried = data.retry_video(vid)
-    assert retried["ok"] is True
-    assert retried["state"] == VideoState.SCRIPTED.value
-    assert env.repo.get_video(vid).last_error is None
+    # A failed video explains itself and can be retried; an unknown one cannot
+    assert videos[0]["diagnosis"]["action"] == "retry"
+    assert detail["diagnosis"]["reason"] == "CSP blocked inline style"
+    assert data.retry_problem([vid]) is None
+    assert "not found" in (data.retry_problem([999]) or "")
 
     # Path traversal safety: asset outside work/ must not be served
     outside = env.tmp / "secret.txt"

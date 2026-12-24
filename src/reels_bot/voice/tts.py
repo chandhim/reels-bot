@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -57,7 +58,14 @@ def segment_kind(index: int, total: int) -> str:
     return "cta" if index == total - 1 else "point"
 
 
-def make_voiceover(tts: TTS, media: Media, segments: list[str], voice: str, out_dir: Path) -> Voiceover:
+def make_voiceover(
+    tts: TTS,
+    media: Media,
+    segments: list[str],
+    voice: str,
+    out_dir: Path,
+    on_segment: Callable[[int, int], None] | None = None,
+) -> Voiceover:
     """Synthesize each segment, join with short gaps, normalise to -16 LUFS, return timings (FR-VOI-1..3)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     parts: list[Path] = []
@@ -66,6 +74,8 @@ def make_voiceover(tts: TTS, media: Media, segments: list[str], voice: str, out_
     write_silence(gap, GAP_S)
     cursor = 0.0
     for i, text in enumerate(segments):
+        if on_segment is not None:
+            on_segment(i, len(segments))
         seg_path = out_dir / f"seg_{i}.wav"
         duration = tts.synthesize(text, voice, seg_path)
         timings.append(

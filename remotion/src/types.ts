@@ -3,7 +3,7 @@
 export type Layer = {src: string; src_from: number; playback_rate: number};
 
 export type Shot = {
-  kind: 'broll' | 'recording' | 'split';
+  kind: 'recording' | 'split' | 'outro';
   start: number;
   end: number;
   layers: Layer[];
@@ -11,9 +11,12 @@ export type Shot = {
   point_index: number | null;
   zoom: boolean;
   active_layer: number | null;
+  backdrop: string | null;
 };
 
-export type CaptionWord = {text: string; start: number; end: number};
+export type CaptionWord = {text: string; start: number; end: number; segment: number; group: number};
+
+export type Tool = {name: string; domain: string};
 
 export type VideoProps = {
   format: string;
@@ -26,15 +29,16 @@ export type VideoProps = {
   musicVolume: number;
   shots: Shot[];
   captions: CaptionWord[];
-  tools: {name: string; domain: string}[];
+  tools: Tool[];
   safeZone: {bottomPct: number; rightPct: number; captionTopPct: number; captionLeftPct: number};
 };
 
 export type Theme = {
   name: string;
   accent: string;
+  onAccent: string;
   text: string;
-  panel: string;
+  background: [string, string];
   font: string;
   hookSize: number;
   badge: string | null;

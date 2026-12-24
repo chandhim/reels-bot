@@ -13,10 +13,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from reels_bot.dashboard.controls import ControlRoutes
 from reels_bot.dashboard.data import DashboardData
 from reels_bot.dashboard.jobs import JobRunner
 
 UI_PATH = Path(__file__).resolve().parent / "ui.html"
+SCRIPTS = {f"/{name}": UI_PATH.with_name(name) for name in ("live.js", "controls.js")}
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+PRODUCTION_COMMANDS = {"produce", "run-once"}
 _VIDEO_DETAIL_RE = re.compile(r"^/api/videos/(\d+)$")
 _MEDIA_RE = re.compile(r"^/media/(\d+)/(\d+)$")
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
@@ -38,6 +42,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.data = data
         self.on_shutdown = on_shutdown
         self.jobs = jobs or JobRunner(data.settings.paths.root)
+        self.controls = ControlRoutes(data, self.jobs)
         super().__init__(server_address, _DashboardHandler)
 
 
@@ -69,6 +74,20 @@ class _DashboardHandler(BaseHTTPRequestHandler):
     def _send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send_bytes(raw, "application/json; charset=utf-8", status=status)
+
+    def _is_own_page(self) -> bool:
+        """Refuse other websites: they can reach this address through the user's browser."""
+        host = self.headers.get("Host") or ""
+        if str(self.server.server_address[0]) in LOOPBACK and urlparse(f"//{host}").hostname not in LOOPBACK:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or urlparse(origin).netloc == host
+
+    def _refuse_other_sites(self) -> bool:
+        if self._is_own_page():
+            return False
+        self._send_json({"ok": False, "error": "Request came from another site"}, status=HTTPStatus.FORBIDDEN)
+        return True
 
     def _read_json_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or "0")
@@ -136,6 +155,8 @@ class _DashboardHandler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------ routes
     def do_GET(self) -> None:
+        if self._refuse_other_sites():
+            return
         parsed = urlparse(self.path)
         route = parsed.path
         qs = parse_qs(parsed.query)
@@ -157,6 +178,14 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             if route in {"/", "/index.html"}:
                 html = UI_PATH.read_bytes()
                 self._send_bytes(html, "text/html; charset=utf-8")
+                return
+
+            if route in SCRIPTS:
+                self._send_bytes(SCRIPTS[route].read_bytes(), "text/javascript; charset=utf-8")
+                return
+
+            if reply := self.server.controls.get(route):
+                self._send_json(*reply)
                 return
 
             if route == "/api/overview":
@@ -215,7 +244,7 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 return
 
             if route == "/api/jobs":
-                self._send_json(self.server.jobs.list_jobs())
+                self._send_json({**self.server.jobs.list_jobs(), **self.server.data.progress()})
                 return
 
             if route == "/api/scheduler":
@@ -235,6 +264,8 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             self._send_json({"error": f"{type(exc).__name__}: {exc}"}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def do_POST(self) -> None:
+        if self._refuse_other_sites():
+            return
         route = urlparse(self.path).path
         try:
             body = self._read_json_body()
@@ -243,6 +274,10 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             return
 
         try:
+            if reply := self.server.controls.post(route, body):
+                self._send_json(*reply)
+                return
+
             if route == "/api/actions/resume":
                 self._send_json(self.server.data.resume_publishing())
                 return
@@ -254,15 +289,14 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 return
 
             if route == "/api/actions/retry-video":
-                raw_id = body.get("video_id")
-                if not isinstance(raw_id, int):
-                    self._send_json(
-                        {"ok": False, "error": "video_id must be an integer"}, status=HTTPStatus.BAD_REQUEST
-                    )
+                ids = body.get("video_ids")
+                try:
+                    problem = self.server.data.retry_problem(ids) if isinstance(ids, list) else None
+                    res = {"ok": False, "error": problem} if problem else self.server.jobs.start("retry", body)
+                except ValueError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                     return
-                res = self.server.data.retry_video(raw_id)
-                status = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST
-                self._send_json(res, status=status)
+                self._send_json(res, status=HTTPStatus.OK if res.get("ok") else HTTPStatus.CONFLICT)
                 return
 
             if route == "/api/actions/cleanup":
@@ -273,6 +307,12 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 command = str(body.get("command", "")).strip()
                 if not command:
                     self._send_json({"ok": False, "error": "command is required"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                if command in PRODUCTION_COMMANDS and self.server.data.progress()["progress"]:
+                    self._send_json(
+                        {"ok": False, "error": "A run is already in progress. Wait for it or stop it first."},
+                        status=HTTPStatus.CONFLICT,
+                    )
                     return
                 try:
                     res = self.server.jobs.start(command, body)
@@ -296,9 +336,7 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             if route == "/api/actions/set-dry-run":
                 raw_enabled = body.get("dry_run")
                 if not isinstance(raw_enabled, bool):
-                    self._send_json(
-                        {"ok": False, "error": "dry_run must be a boolean"}, status=HTTPStatus.BAD_REQUEST
-                    )
+                    self._send_json({"ok": False, "error": "dry_run must be a boolean"}, status=HTTPStatus.BAD_REQUEST)
                     return
                 res = self.server.data.set_dry_run(raw_enabled)
                 status = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST

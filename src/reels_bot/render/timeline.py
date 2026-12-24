@@ -33,7 +33,7 @@ class Layer:
 
 @dataclass(frozen=True)
 class Shot:
-    kind: str  # broll | recording | split
+    kind: str  # recording | split | outro
     start: float
     end: float
     layers: list[Layer]
@@ -41,6 +41,7 @@ class Shot:
     point_index: int | None = None
     zoom: bool = False
     active_layer: int | None = None
+    backdrop: str | None = None  # stock clip shown blurred behind the shot
 
     @property
     def duration(self) -> float:
@@ -64,20 +65,15 @@ class Timeline:
 
 
 def _layer(rec: RecordingInfo, point_index: int | None, seconds: float) -> Layer:
-    """Play the recording from the moment its point was highlighted; slow it down if it is too short."""
-    start = 0.0
-    if point_index is not None:
-        match = next((p for p in rec.points if p.index == point_index), None)
-        if match is not None:
-            start = max(0.0, match.start_s)
-    rate = 1.0
-    available = rec.duration_s - start
-    if available < seconds:
-        start = max(0.0, rec.duration_s - seconds)
-        available = rec.duration_s - start
-        if available < seconds:
-            rate = max(MIN_PLAYBACK_RATE, available / seconds) if seconds > 0 else 1.0
-    return Layer(rec.src, round(start, 3), round(rate, 3))
+    """Play the footage filmed for this point, and only that: slow it down rather than show the next point early."""
+    window = next((p for p in rec.points if p.index == point_index), None)
+    if window is None:  # the top of the page, filmed before the first point
+        start, end = 0.0, min((p.start_s for p in rec.points), default=rec.duration_s)
+    else:
+        start, end = window.start_s, window.end_s
+    available = max(0.0, min(end, rec.duration_s) - start)
+    rate = min(1.0, available / seconds) if seconds > 0 else 1.0
+    return Layer(rec.src, round(start, 3), round(max(MIN_PLAYBACK_RATE, rate), 3))
 
 
 def build_timeline(
@@ -98,11 +94,8 @@ def build_timeline(
     hook_end = max(MIN_HOOK_S, segments[0].end_s + 0.1)
     cta_start = segments[4].start_s
     shots: list[Shot] = []
-    hook_src = broll[0] if broll else None
-    if hook_src:
-        shots.append(Shot("broll", 0.0, hook_end, [Layer(hook_src, 0.0)], text=hook_text))
-    else:
-        shots.append(Shot("recording", 0.0, hook_end, [_layer(recordings[0], None, hook_end)], text=hook_text))
+    opening = _layer(recordings[0], None, hook_end)
+    shots.append(Shot("recording", 0.0, hook_end, [opening], text=hook_text, backdrop=broll[0] if broll else None))
 
     by_tool = {r.tool_index: r for r in recordings}
     point_starts = [hook_end, segments[2].start_s, segments[3].start_s]
@@ -129,10 +122,5 @@ def build_timeline(
                 )
             )
 
-    cta_src = broll[1] if len(broll) > 1 else None
-    if cta_src:
-        shots.append(Shot("broll", cta_start, total, [Layer(cta_src, 0.0)], text=cta_text))
-    else:
-        last = by_tool.get(point_tools[-1], recordings[0])
-        shots.append(Shot("recording", cta_start, total, [_layer(last, None, total - cta_start)], text=cta_text))
+    shots.append(Shot("outro", cta_start, total, [], text=cta_text, backdrop=broll[-1] if broll else None))
     return Timeline(round(total, 3), shots)

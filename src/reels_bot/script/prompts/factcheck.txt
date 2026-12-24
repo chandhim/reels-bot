@@ -1,4 +1,4 @@
-Check each narration sentence against the PAGE TEXT. A sentence is "supported" only if the PAGE TEXT states or clearly implies it. Calls to action such as "follow for more" are always supported.
+Check each narration sentence against the PAGE TEXT. A sentence is "supported" only if the PAGE TEXT states or clearly implies it. Sentences that state no fact about the tool are always supported: calls to action such as "follow for more", questions to the viewer, and transitions or invitations to watch or compare, such as "let us look at two projects" or "see how these two compare".
 
 PAGE TEXT:
 """

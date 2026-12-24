@@ -15,7 +15,7 @@
       --border-strong: rgba(255, 255, 255, 0.14);
       --text: #eef1f8;
       --text-muted: #94a0b8;
-      --text-faint: #64708a;
+      --text-faint: #7d89a3;
       --accent: #6366f1;
       --accent-hover: #818cf8;
       --accent-soft: rgba(99, 102, 241, 0.14);
@@ -391,7 +391,7 @@
     .cmd-item:hover { background: var(--surface-hover); }
 
     /* Toast */
-    .toast-wrap { position: fixed; bottom: 20px; right: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }
+    .toast-wrap { max-width: min(420px, calc(100vw - 32px)); position: fixed; bottom: 20px; right: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }
     .toast {
       background: var(--surface); border: 1px solid var(--border-strong);
       border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13px;
@@ -430,6 +430,42 @@
       font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
       max-height: 220px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
     }
+    /* Live run progress and problem panels (live.js) */
+    .live-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .live-name { overflow-wrap: anywhere; }
+    .live-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .live-bar-row { display: flex; align-items: center; gap: 12px; }
+    .live-bar { flex: 1; height: 10px; }
+    .live-steps { list-style: none; display: flex; gap: 6px 16px; flex-wrap: wrap; margin: 0; padding: 0; font-size: 12.5px; color: var(--text-faint); }
+    .live-steps li { display: flex; align-items: center; gap: 6px; }
+    .live-steps li.done { color: var(--text-muted); }
+    .live-steps li.now { color: var(--text); font-weight: 650; }
+    .live-mark {
+      width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+      font-size: 10.5px; border: 1px solid var(--border-strong);
+    }
+    .live-steps li.done .live-mark { background: var(--green-soft); border-color: transparent; color: var(--green); }
+    .live-steps li.now .live-mark { background: var(--accent); border-color: transparent; color: #fff; }
+    .live-detail { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+    .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .link-btn { border: 0; background: none; padding: 0; color: var(--accent-hover); cursor: pointer; text-align: left; font-weight: 600; }
+    .link-btn:hover { text-decoration: underline; }
+    .attention { margin-bottom: 16px; }
+    .attention h2 { margin: 0; }
+    .attention-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+    .attention-text { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+    .attention-row .btn { flex-shrink: 0; }
+    .diag { background: var(--red-soft); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; overflow-wrap: anywhere; }
+    .diag h3 { margin: 0 0 4px; font-size: 15px; }
+    .diag p { margin: 0 0 8px; font-size: 13px; }
+    .diag-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .diag details { margin-top: 10px; font-size: 12.5px; }
+    .diag summary { cursor: pointer; }
+    .conn-lost { display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 26px; background: var(--amber-soft); font-size: 13px; }
+    .conn-lost.open { display: flex; }
+    :focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
     .run-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .run-card {
       background: var(--surface-2); border: 1px solid var(--border);
@@ -448,16 +484,70 @@
       border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 10px;
     }
 
+    /* Controls (controls.js) */
+    [hidden] { display: none !important; }
+    .ctl-panel { display: flex; flex-direction: column; gap: 14px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); padding: 14px 16px; margin-bottom: 16px; font-size: 13px; }
+    .ctl-panel p { margin: 0; }
+    .ctl-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    td .ctl-row { flex-wrap: nowrap; }
+    #make-body .card-title { margin-bottom: 14px; }
+    .ctl-end { justify-content: flex-end; }
+    .ctl-line { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 13px; min-width: 0; }
+    .ctl-panel > .ctl-line { margin-bottom: 0; }
+    .ctl-line label, .ctl-rebuild label, .ctl-choices legend { font-weight: 600; font-size: 12.5px; }
+    .ctl-line label .faint, .ctl-rebuild label .faint { font-weight: 400; }
+    .ctl-line .input, .ctl-line .select, .ctl-rebuild .select, .ctl-rebuild textarea { width: 100%; }
+    .ctl-line .ctl-row .input { width: auto; }
+    textarea.input { resize: vertical; font: inherit; color: var(--text); }
+    .diag-review { background: var(--amber-soft); }
+    .ctl-rebuild summary { cursor: pointer; font-weight: 600; }
+    .ctl-rebuild[open] > * + * { margin-top: 12px; }
+    .ctl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .ctl-point, .ctl-choices { border: 0; border-top: 1px solid var(--border); margin: 4px 0 12px; padding: 10px 0 0; min-width: 0; }
+    .ctl-choices { border-top: 0; padding: 0; }
+    .ctl-choices legend { padding: 0; }
+    .ctl-line input[type="datetime-local"] { color-scheme: dark; }
+    [data-theme="light"] .ctl-line input[type="datetime-local"] { color-scheme: light; }
+    .ctl-point legend { font-weight: 650; padding: 0 8px 0 0; }
+    .ctl-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 6px 0; cursor: pointer; }
+    .ctl-choices .ctl-check { margin-right: 10px; }
+    .ctl-check input { margin: 2px 0 0; accent-color: var(--accent); }
+    .ctl-queue { margin-bottom: 16px; }
+    .ctl-queue h2, .ctl-settings h2 { margin: 0 0 12px; }
+    .ctl-queue h2 { margin: 0; }
+    .ctl-add { display: flex; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
+    .ctl-add .ctl-line { flex: 1; margin: 0; }
+    .ctl-settings { columns: 2; column-gap: 16px; }
+    .ctl-settings .card { break-inside: avoid; margin-bottom: 16px; }
+    .ctl-savebar { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--border); }
+    .ctl-savebar .faint { margin-right: auto; }
+
     @media (max-width: 1120px) {
       .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .grid-asym, .grid-2 { grid-template-columns: 1fr; }
+      .grid-asym, .grid-2 { grid-template-columns: minmax(0, 1fr); }
+      .grid-asym > * { min-width: 0; }
       .funnel { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .kanban { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 760px) {
-      .sidebar { display: none; }
+      .shell { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--border); }
+      .sidebar .brand, .sidebar-footer { display: none; }
+      .nav { flex-direction: row; overflow-x: auto; }
+      .nav-btn { width: auto; white-space: nowrap; }
+      .topbar { position: static; height: auto; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+      .topbar-actions { flex-wrap: wrap; }
+      .job-dock, .conn-lost { padding-left: 14px; padding-right: 14px; }
+      .attention-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+      .run-grid { grid-template-columns: 1fr; }
+      .ctl-settings { columns: 1; }
+      .ctl-add { flex-direction: column; align-items: stretch; }
+      .modal { max-height: 84vh; overflow-y: auto; }
       .topbar, .content { padding-left: 14px; padding-right: 14px; }
-      .grid-4, .grid-3, .kanban { grid-template-columns: 1fr; }
+      .grid-4, .grid-3, .kanban { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
     }
   </style>
 </head>
@@ -492,6 +582,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
           Posts &amp; Reports
           <span class="nav-badge" id="badge-posts">0</span>
+        </button>
+        <button class="nav-btn" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>
+          Settings
         </button>
         <button class="nav-btn" data-tab="logs">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -530,7 +624,8 @@
       </header>
 
       <!-- Live Background Job Dock -->
-      <div class="job-dock" id="job-dock"></div>
+      <div class="conn-lost" id="conn-lost" role="alert"></div>
+      <section class="job-dock" id="job-dock" aria-label="Current run"></section>
 
       <main class="content" id="view-root">
         <div class="empty">Loading dashboard telemetry...</div>
@@ -540,7 +635,7 @@
 
   <!-- Video Inspector Slide-Over Drawer -->
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
-  <aside class="drawer" id="video-drawer" aria-hidden="true">
+  <aside class="drawer" id="video-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" inert>
     <div class="drawer-head">
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -551,7 +646,6 @@
         <div class="card-sub" id="drawer-subtitle" style="margin-top:3px;"></div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <button class="btn btn-primary btn-sm" id="drawer-retry-btn" style="display:none;">Retry Video</button>
         <button class="btn btn-sm" id="drawer-close-btn">Esc</button>
       </div>
     </div>
@@ -559,7 +653,7 @@
   </aside>
 
   <!-- Command Palette Modal -->
-  <div class="modal-backdrop" id="cmd-modal">
+  <div class="modal-backdrop" id="cmd-modal" role="dialog" aria-modal="true" aria-label="Search">
     <div class="modal">
       <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center;">
         <input class="input" id="cmd-input" style="flex:1;border:0;background:transparent;padding:4px;" placeholder="Jump to tab, video, or action..." />
@@ -570,7 +664,7 @@
   </div>
 
   <!-- Run Process Modal -->
-  <div class="modal-backdrop" id="run-modal">
+  <div class="modal-backdrop" id="run-modal" role="dialog" aria-modal="true" aria-label="Run a process">
     <div class="modal" style="width:min(640px,94vw);padding:18px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
         <div class="card-title" style="font-size:15px;">Trigger Pipeline Process</div>
@@ -629,8 +723,13 @@
     </div>
   </div>
 
+  <!-- Make a video from a chosen idea (controls.js fills it) -->
+  <div class="modal-backdrop" id="make-modal" role="dialog" aria-modal="true" aria-label="Make a video">
+    <div class="modal" id="make-body" style="padding:18px;"></div>
+  </div>
+
   <!-- Pause Modal -->
-  <div class="modal-backdrop" id="pause-modal">
+  <div class="modal-backdrop" id="pause-modal" role="dialog" aria-modal="true" aria-label="Pause publishing">
     <div class="modal" style="padding:18px;">
       <div class="card-title" style="margin-bottom:4px;">Pause Publishing</div>
       <div class="card-sub" style="margin-bottom:14px;">Manual pauses auto-lift after 24 hours; policy/account pauses stay until resumed.</div>
@@ -653,8 +752,10 @@
     </div>
   </div>
 
-  <div class="toast-wrap" id="toasts"></div>
+  <div class="toast-wrap" id="toasts" aria-live="polite"></div>
 
+  <script src="/live.js"></script>
+  <script src="/controls.js"></script>
   <script>
     const state = {
       tab: "overview",
@@ -667,7 +768,15 @@
       healthChecks: null,
       scheduler: null,
       jobs: { running_count: 0, running: [], recent: [] },
-      jobDockExpanded: true,
+      jobDockExpanded: false,
+      offline: false,
+      closed: false,
+      loadedAt: null,
+      liveVideoId: null,
+      liveStartPercent: null,
+      liveStartAt: 0,
+      liveLastPercent: 0,
+      drawerStamp: null,
       jobDockDismissedId: null,
       prevRunningIds: new Set(),
       autoRefresh: true,
@@ -678,6 +787,9 @@
       drawerTab: "gate",
       drawerAssetId: null,
       drawerScriptRaw: false,
+      settingsInfo: null,
+      settingsDraft: {},
+      scriptDraft: null,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -687,16 +799,25 @@
       const el = document.createElement("div");
       el.className = "toast";
       const color = kind === "error" ? "var(--red)" : kind === "success" ? "var(--green)" : "var(--accent)";
-      el.innerHTML = `<span class="dot" style="background:${color}"></span><span>${esc(msg)}</span>`;
+      if (kind === "error") el.setAttribute("role", "alert");
+      el.innerHTML = `<span class="dot" style="background:${color}"></span><span>${esc(msg)}</span><button class="btn btn-sm" aria-label="Dismiss message">✕</button>`;
+      el.querySelector("button").onclick = () => el.remove();
       $("toasts").appendChild(el);
-      setTimeout(() => el.remove(), 3600);
+      setTimeout(() => el.remove(), kind === "error" ? 12000 : 4500);
     }
 
     async function api(path, opts = {}) {
-      const res = await fetch(path, {
-        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-        ...opts,
-      });
+      let res;
+      try {
+        res = await fetch(path, {
+          headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+          ...opts,
+        });
+      } catch (_) {
+        setOffline(true);
+        throw new Error("Studio is not responding");
+      }
+      setOffline(false);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
@@ -771,16 +892,21 @@
         ]);
         state.overview = ov;
         state.videos = vids.videos || [];
+        state.loadedAt = new Date();
         handleJobsUpdate(jobs);
+        if (!state.settingsInfo) await loadSettings();
         updateChrome();
         if (!silent || !isUserEditing()) {
           await loadActiveTabData();
           const scrollY = window.scrollY;
+          const focused = focusSelector();
           render();
           if (silent) window.scrollTo(0, scrollY);
+          if (focused) document.querySelector(focused)?.focus({ preventScroll: true });
         }
+        await refreshDrawer();
       } catch (err) {
-        if (!silent) toast(`Failed to load data: ${err.message}`, "error");
+        if (!silent && !state.offline) toast(`Could not load data: ${err.message}`, "error");
       }
     }
 
@@ -793,29 +919,22 @@
 
     function handleJobsUpdate(jobs) {
       const nowRunning = new Set((jobs.running || []).map((j) => j.id));
-      for (const oldId of state.prevRunningIds) {
-        if (!nowRunning.has(oldId)) {
-          const done = (jobs.recent || []).find((j) => j.id === oldId);
-          if (done) {
-            const ok = done.status === "succeeded";
-            toast(`Job '${done.command}' ${done.status}${done.exit_code != null ? ` (exit ${done.exit_code})` : ""}`, ok ? "success" : "error");
-          }
-        }
-      }
+      const finished = (jobs.recent || []).filter((j) => state.prevRunningIds.has(j.id) && !nowRunning.has(j.id));
       state.prevRunningIds = nowRunning;
       state.jobs = jobs;
       renderJobDock();
+      finished.forEach((job) => {
+        if (job.status === "failed") toast(`${job.label} failed. The reason is at the top of the page.`, "error");
+        else if (job.status === "succeeded") toast(`${job.label} finished`);
+      });
     }
 
     async function pollJobs() {
       try {
-        const hadRunning = state.jobs.running_count > 0;
-        const jobs = await api("/api/jobs");
-        handleJobsUpdate(jobs);
-        if (hadRunning && jobs.running_count === 0) {
-          await loadCore({ silent: true });
-        }
-      } catch (_) {}
+        const before = runStamp(state.jobs);
+        handleJobsUpdate(await api("/api/jobs"));
+        if (runStamp(state.jobs) !== before) await loadCore({ silent: true });
+      } catch (_) { /* api() already shows the connection notice */ }
     }
 
     async function startJob(command, extra = {}) {
@@ -825,7 +944,7 @@
           method: "POST",
           body: JSON.stringify({ command, ...extra }),
         });
-        state.jobDockExpanded = true;
+        state.jobDockExpanded = !PRODUCTION.includes(command);
         state.jobDockDismissedId = null;
         toast(res.message || `Started ${command}`, "success");
         await pollJobs();
@@ -847,44 +966,6 @@
       }
     }
 
-    function renderJobDock() {
-      const dock = $("job-dock");
-      const active = (state.jobs.running || [])[0];
-      const latest = active || (state.jobs.recent || [])[0];
-      if (!latest || (!active && state.jobDockDismissedId === latest.id)) {
-        dock.classList.remove("open");
-        dock.innerHTML = "";
-        return;
-      }
-      dock.classList.add("open");
-      const isRunning = latest.status === "running";
-      const badgeCls = isRunning ? "chip-sky" : latest.status === "succeeded" ? "chip-green" : latest.status === "cancelled" ? "chip-amber" : "chip-red";
-      const lines = (latest.output || []).slice(-60).join("\n");
-      dock.innerHTML = `
-        <div class="job-dock-row">
-          ${isRunning ? `<span class="pulse"></span>` : ""}
-          <span class="status-chip ${badgeCls}">${esc(latest.status)}</span>
-          <strong class="mono" style="font-size:12.5px;">reels-bot ${esc((latest.args || [latest.command]).join(" "))}</strong>
-          <span class="faint" style="font-size:12px;">${esc(latest.label || "")} · Started ${fmtTime(latest.started_at)}</span>
-          <div style="margin-left:auto;display:flex;gap:6px;">
-            <button class="btn btn-sm" id="dock-toggle">${state.jobDockExpanded ? "Hide Output" : "Show Output"} (${latest.line_count || 0})</button>
-            ${isRunning
-              ? `<button class="btn btn-danger btn-sm" id="dock-cancel">Stop</button>`
-              : `<button class="btn btn-sm" id="dock-dismiss">Dismiss</button>`}
-          </div>
-        </div>
-        ${state.jobDockExpanded ? `<div class="job-console" id="dock-console">${esc(lines || (isRunning ? "Waiting for output..." : "(no output)"))}</div>` : ""}
-      `;
-      const toggle = $("dock-toggle");
-      if (toggle) toggle.onclick = () => { state.jobDockExpanded = !state.jobDockExpanded; renderJobDock(); };
-      const cancelBtn = $("dock-cancel");
-      if (cancelBtn) cancelBtn.onclick = () => cancelJob(latest.id);
-      const dismissBtn = $("dock-dismiss");
-      if (dismissBtn) dismissBtn.onclick = () => { state.jobDockDismissedId = latest.id; renderJobDock(); };
-      const con = $("dock-console");
-      if (con) con.scrollTop = con.scrollHeight;
-    }
-
     async function loadActiveTabData() {
       if (state.tab === "ideas") {
         const res = await api("/api/ideas?limit=250");
@@ -896,6 +977,8 @@
       } else if (state.tab === "logs") {
         const qs = new URLSearchParams({ limit: "250", level: state.logFilter.level, q: state.logFilter.q });
         state.logs = await api(`/api/logs?${qs}`);
+      } else if (state.tab === "settings") {
+        await loadSettings();
       } else if (state.tab === "system") {
         const calls = [];
         if (!state.healthChecks) calls.push(api("/api/health-checks").then((r) => { state.healthChecks = r.checks || []; }));
@@ -933,6 +1016,7 @@
         posts: "Posts & Weekly Reports",
         logs: "Live Structured Logs",
         system: "System & Safety Control",
+        settings: "Settings",
       };
       $("page-title").textContent = titles[state.tab] || "Dashboard";
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
@@ -948,8 +1032,10 @@
       else if (state.tab === "posts") root.innerHTML = renderPosts();
       else if (state.tab === "logs") root.innerHTML = renderLogs();
       else if (state.tab === "system") root.innerHTML = renderSystem();
+      else if (state.tab === "settings") root.innerHTML = renderSettings();
 
       bindViewEvents();
+      syncProduceButtons();
     }
 
     function renderOverview() {
@@ -969,16 +1055,6 @@
             <button class="btn btn-success" data-action="resume">Resume Publishing</button>
           </div>`;
       }
-      if (kpis.failed > 0) {
-        banners += `
-          <div class="banner banner-amber">
-            <div>
-              <div class="banner-title">${kpis.failed} video${kpis.failed > 1 ? "s" : ""} failed in pipeline</div>
-              <div class="banner-desc">Inspect the error trace or requeue directly from the Videos workspace.</div>
-            </div>
-            <button class="btn btn-sm" data-jump-state="failed">Inspect Failed</button>
-          </div>`;
-      }
 
       const recentVids = state.videos.slice(0, 7);
       const sched = state.scheduler;
@@ -990,13 +1066,15 @@
 
       return `
         ${banners}
+        ${attentionHtml()}
+        ${queueHtml()}
         <section class="launchpad">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <strong style="font-size:14px;">Quick Launchpad</strong>
               ${schedChip}
             </div>
-            <div class="faint" style="font-size:12px;margin-top:2px;">Trigger pipeline stages in one click with live output streaming.</div>
+            <div class="faint" style="font-size:12px;margin-top:2px;">Start a run here. Its progress shows at the top of the page.</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" data-quick-job="produce">Produce 1 Video</button>
@@ -1086,7 +1164,7 @@
                           <div class="faint mono" style="font-size:11.5px;">#${v.id} · ${esc(v.domain)}</div>
                         </td>
                         <td>${fmtChip(v.format)}</td>
-                        <td>${stateChip(v.state)}</td>
+                        <td>${videoChip(v)}</td>
                         <td>${miniGateHtml(v.latest_gate)}</td>
                         <td>${v.has_render ? `<span class="status-chip chip-green">MP4 Ready</span>` : v.has_recording ? `<span class="status-chip chip-sky">Rec Only</span>` : `<span class="faint">—</span>`}</td>
                       </tr>
@@ -1094,7 +1172,7 @@
                   </tbody>
                 </table>
               </div>
-            ` : `<div class="empty">No videos produced yet. Run <code>reels-bot produce</code> to get started.</div>`}
+            ` : `<div class="empty">No videos yet. Click <strong>Produce 1 Video</strong> above to make the first one.</div>`}
           </div>
 
           <div style="display:flex;flex-direction:column;gap:16px;">
@@ -1160,6 +1238,8 @@
         if (st !== "all") {
           if (st === "in_progress") {
             if (["queued", "posted", "failed", "rejected"].includes(v.state)) return false;
+          } else if (st === "issues") {
+            if (!v.diagnosis) return false;
           } else if (v.state !== st) return false;
         }
         if (format !== "all" && v.format !== format) return false;
@@ -1176,6 +1256,7 @@
       const f = state.videoFilter;
       const states = [
         ["all", "All"],
+        ["issues", "Needs attention"],
         ["queued", "Queued"],
         ["in_progress", "In Progress"],
         ["posted", "Posted"],
@@ -1185,7 +1266,9 @@
 
       let body = "";
       if (!list.length) {
-        body = `<div class="card empty">No videos match the current filters.</div>`;
+        body = state.videos.length
+          ? `<div class="card empty">No videos match these filters.<br /><button class="btn btn-sm" style="margin-top:10px;" data-clear-filters>Clear filters</button></div>`
+          : `<div class="card empty">No videos yet.<br /><button class="btn btn-primary btn-sm" style="margin-top:10px;" data-quick-job="produce">Produce 1 Video</button></div>`;
       } else if (f.view === "board") {
         const cols = [
           { key: "in_progress", title: "In Progress", items: list.filter((v) => !["queued", "posted", "failed", "rejected"].includes(v.state)) },
@@ -1202,7 +1285,7 @@
                   <div class="kanban-card" data-open-video="${v.id}">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                       <span class="mono faint" style="font-size:11.5px;">#${v.id}</span>
-                      ${stateChip(v.state)}
+                      ${videoChip(v)}
                     </div>
                     <div style="font-weight:650;margin-bottom:3px;">${esc(v.idea_name)}</div>
                     <div class="faint" style="font-size:12px;margin-bottom:8px;">${esc(v.domain)} · ${esc(v.format)}</div>
@@ -1210,7 +1293,9 @@
                       ${miniGateHtml(v.latest_gate)}
                       ${v.has_render ? `<span class="status-chip chip-green" style="font-size:10.5px;">MP4</span>` : ""}
                     </div>
-                    ${v.reject_reason || v.last_error ? `<div style="margin-top:8px;font-size:11.5px;color:var(--red);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v.reject_reason || v.last_error)}</div>` : ""}
+                    ${v.diagnosis ? `
+                      <div style="margin-top:8px;font-size:12px;color:var(--red);">${esc(v.diagnosis.title)}</div>
+                      <button class="btn btn-sm" style="margin-top:8px;" data-inline-retry="${v.id}">${esc(v.diagnosis.action_label)}</button>` : ""}
                   </div>
                 `).join("") : `<div class="faint" style="font-size:12px;text-align:center;padding:18px 4px;">Empty</div>`}
               </div>
@@ -1227,7 +1312,7 @@
                   <th>Format &amp; Voice</th>
                   <th>State</th>
                   <th>Gate Score</th>
-                  <th>Diagnostics</th>
+                  <th>What happened</th>
                   <th>Media</th>
                 </tr>
               </thead>
@@ -1244,16 +1329,14 @@
                       <div class="faint mono" style="font-size:11px;margin-top:3px;">${esc(v.voice || "no voice")}</div>
                     </td>
                     <td>
-                      ${stateChip(v.state)}
+                      ${videoChip(v)}
                       ${v.slot_at ? `<div class="faint mono" style="font-size:11px;margin-top:3px;">Slot ${fmtTime(v.slot_at)}</div>` : ""}
                     </td>
                     <td>${miniGateHtml(v.latest_gate)}</td>
                     <td style="max-width:280px;">
-                      ${v.reject_reason
-                        ? `<div style="color:var(--amber);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(v.reject_reason)}">${esc(v.reject_reason)}</div>`
-                        : v.last_error
-                        ? `<div style="color:var(--red);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(v.last_error)}">${esc(v.last_error)}</div>`
-                        : `<span class="faint">No errors</span>`}
+                      ${v.diagnosis
+                        ? `<div style="font-size:12.5px;font-weight:600;">${esc(v.diagnosis.title)}</div><div class="faint clamp-2" style="font-size:12px;" title="${esc(v.diagnosis.reason)}">${esc(v.diagnosis.reason)}</div>`
+                        : `<span class="faint">—</span>`}
                     </td>
                     <td>
                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -1262,9 +1345,7 @@
                           : v.has_recording
                           ? `<span class="status-chip chip-sky">Recording</span>`
                           : `<span class="faint">—</span>`}
-                        ${(v.state === "failed" || v.state === "rejected")
-                          ? `<button class="btn btn-sm" data-inline-retry="${v.id}" title="Reset to last good state">Retry</button>`
-                          : ""}
+                        ${v.diagnosis ? `<button class="btn btn-sm" data-inline-retry="${v.id}">${esc(v.diagnosis.action_label)}</button>` : ""}
                       </div>
                     </td>
                   </tr>
@@ -1307,6 +1388,7 @@
       });
 
       return `
+        ${addIdeaHtml()}
         <div class="toolbar">
           <div class="pills">
             ${[["all","All"],["new","New"],["selected","Selected"],["skipped","Skipped"]].map(([k,l]) =>
@@ -1317,6 +1399,7 @@
             <option value="hackernews" ${f.source === "hackernews" ? "selected" : ""}>Hacker News</option>
             <option value="producthunt" ${f.source === "producthunt" ? "selected" : ""}>Product Hunt</option>
             <option value="github" ${f.source === "github" ? "selected" : ""}>GitHub</option>
+            <option value="manual" ${f.source === "manual" ? "selected" : ""}>Added by you</option>
           </select>
           <input class="input search-input" id="idea-search" value="${esc(f.q)}" placeholder="Search ideas, domains, categories..." />
           <span class="faint mono" style="margin-left:auto;font-size:12px;">${list.length} ideas</span>
@@ -1324,16 +1407,16 @@
         ${list.length ? `
           <div class="table-wrap">
             <table>
-              <thead><tr><th>ID</th><th>Tool</th><th>Source</th><th>AI Score</th><th>Format</th><th>Status</th><th>Notes</th></tr></thead>
+              <thead><tr><th>ID</th><th>Tool</th><th>AI Score</th><th>Format</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
                 ${list.map((i) => `
                   <tr>
                     <td class="mono faint">#${i.id}</td>
                     <td>
                       <div style="font-weight:600;"><a href="${esc(i.url)}" target="_blank" rel="noreferrer">${esc(i.name)}</a></div>
-                      <div class="faint" style="font-size:12px;">${esc(i.domain)}${i.category ? ` · ${esc(i.category)}` : ""}</div>
+                      <div class="faint" style="font-size:12px;">${esc(i.domain)}${i.category ? ` · ${esc(i.category)}` : ""} · ${i.source === "manual" ? "added by you" : esc(CHOICE_LABELS[i.source] || i.source)}</div>
+                      <div class="faint" style="font-size:12px;">${esc(i.skip_reason ? `Skipped: ${i.skip_reason}` : i.description?.slice(0, 90) || "")}</div>
                     </td>
-                    <td><span class="status-chip chip-muted">${esc(i.source)}</span></td>
                     <td>
                       ${i.ai_score !== null ? `
                         <div style="display:flex;align-items:center;gap:8px;min-width:96px;">
@@ -1343,7 +1426,7 @@
                     </td>
                     <td>${i.suggested_format ? fmtChip(i.suggested_format) : `<span class="faint">—</span>`}</td>
                     <td>${stateChip(i.status)}</td>
-                    <td class="faint" style="max-width:240px;font-size:12px;">${esc(i.skip_reason || i.description?.slice(0, 90) || "—")}</td>
+                    <td>${ideaActionsHtml(i)}</td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -1525,6 +1608,7 @@
                 <div class="card-title">Active Configuration</div>
                 <div class="card-sub">Loaded from <code>config.yaml</code> (secrets redacted)</div>
               </div>
+              <button class="btn btn-sm" data-goto="settings">Change settings</button>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12.5px;">
               <div><div class="faint">Mode</div><strong>${system.dry_run ? "Dry Run" : "Live"}</strong></div>
@@ -1588,22 +1672,39 @@
     }
 
     // --------------------------------------------------- Video Inspector Drawer
-    async function openVideoDrawer(videoId) {
+    async function openVideoDrawer(videoId, tab = "gate") {
       state.drawerVideoId = videoId;
-      state.drawerTab = "gate";
+      state.drawerTab = tab;
       state.drawerAssetId = null;
       $("drawer-backdrop").classList.add("open");
       $("video-drawer").classList.add("open");
+      $("drawer-vid-id").textContent = `#${videoId}`;
+      $("drawer-title").textContent = "Loading...";
+      $("drawer-state-pill").innerHTML = "";
+      $("drawer-subtitle").textContent = "";
       $("drawer-body").innerHTML = `<div class="empty">Loading video #${videoId}...</div>`;
       try {
         const d = await api(`/api/videos/${videoId}`);
-        renderDrawer(d);
+        if (state.drawerVideoId === videoId) renderDrawer(d);
       } catch (err) {
+        if (state.drawerVideoId !== videoId) return;
+        $("drawer-title").textContent = "Could not load this video";
         $("drawer-body").innerHTML = `<div class="empty" style="color:var(--red);">${esc(err.message)}</div>`;
       }
     }
 
+    // Reload an open drawer when its video moved on, unless something is playing in it.
+    async function refreshDrawer() {
+      const videoId = state.drawerVideoId;
+      const row = state.videos.find((v) => v.id === videoId);
+      if (!row || videoStamp(row) === state.drawerStamp || editingScript(videoId)) return;
+      if ([...$("drawer-body").querySelectorAll("video, audio")].some((m) => !m.paused)) return;
+      const d = await api(`/api/videos/${videoId}`);
+      if (state.drawerVideoId === videoId) renderDrawer(d);
+    }
+
     function closeVideoDrawer() {
+      if (!dropScriptDraft()) return;
       $("drawer-backdrop").classList.remove("open");
       $("video-drawer").classList.remove("open");
       // Stop any playing media
@@ -1612,20 +1713,13 @@
     }
 
     function renderDrawer(d) {
+      state.drawerStamp = videoStamp(d);
       $("drawer-vid-id").textContent = `#${d.id}`;
       $("drawer-title").textContent = d.idea ? d.idea.name : `Video #${d.id}`;
-      $("drawer-state-pill").innerHTML = stateChip(d.state);
+      $("drawer-state-pill").innerHTML = videoChip(d);
       $("drawer-subtitle").innerHTML = d.idea
         ? `<a href="${esc(d.idea.url)}" target="_blank" rel="noreferrer">${esc(d.idea.domain)} ↗</a> · ${esc(d.format)} · Voice: <span class="mono">${esc(d.voice || "none")}</span>`
         : esc(d.format);
-
-      const retryBtn = $("drawer-retry-btn");
-      if (d.state === "failed" || d.state === "rejected") {
-        retryBtn.style.display = "inline-flex";
-        retryBtn.onclick = () => retryVideo(d.id);
-      } else {
-        retryBtn.style.display = "none";
-      }
 
       const playable = (d.assets || []).filter((a) => a.media_url && ["render", "recording", "voice", "broll"].includes(a.kind));
       const defaultAsset = playable.find((a) => a.kind === "render") || playable.find((a) => a.kind === "recording") || playable[0] || null;
@@ -1652,20 +1746,16 @@
           </div>`;
       }
 
-      const diagHtml = (d.reject_reason || d.last_error) ? `
-        <div class="banner ${d.last_error ? "banner-red" : "banner-amber"}" style="margin-bottom:14px;">
-          <div style="min-width:0;overflow-wrap:anywhere;">
-            ${d.reject_reason ? `<div class="banner-title">Rejected: ${esc(d.reject_reason)}</div>` : ""}
-            ${d.last_error ? `<div class="banner-desc mono" style="margin-top:4px;">${esc(d.last_error)}</div>` : ""}
-          </div>
-        </div>` : "";
+      const diagHtml = d.running
+        ? `<div class="banner banner-amber" style="margin-bottom:14px;">This video is being produced now. Progress is shown at the top of the page.</div>`
+        : diagnosisHtml(d);
 
       let tabBody = "";
       if (state.drawerTab === "gate") {
         if (!d.gate_scores.length) {
           tabBody = `<div class="empty">No quality gate scores recorded for this video yet.</div>`;
         } else {
-          tabBody = d.gate_scores.map((g) => {
+          tabBody = d.gate_scores.map((g, i) => {
             const axes = [
               ["Hook", g.hook, g.reasons?.hook],
               ["Clarity", g.clarity, g.reasons?.clarity],
@@ -1676,7 +1766,7 @@
               <div class="card" style="margin-bottom:12px;">
                 <div class="card-header" style="margin-bottom:10px;">
                   <div>
-                    <strong>Attempt #${g.attempt}</strong>
+                    <strong>Review ${i + 1}</strong>
                     <span class="mono faint" style="margin-left:8px;">Avg ${g.avg.toFixed(2)} / 10</span>
                   </div>
                   ${g.passed ? `<span class="status-chip chip-green">PASSED</span>` : `<span class="status-chip chip-red">FAILED</span>`}
@@ -1698,7 +1788,9 @@
         }
       } else if (state.drawerTab === "script") {
         if (!d.script) {
-          tabBody = `<div class="empty">No script JSON stored yet.</div>`;
+          tabBody = `<div class="empty">No script has been written yet.</div>`;
+        } else if (editingScript(d.id)) {
+          tabBody = scriptFormHtml(d);
         } else if (state.drawerScriptRaw) {
           tabBody = `
             <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
@@ -1707,9 +1799,10 @@
             <div class="code-box">${esc(JSON.stringify(d.script, null, 2))}</div>`;
         } else {
           const sc = d.script;
-          const beats = Array.isArray(sc.beats) ? sc.beats : Array.isArray(sc.scenes) ? sc.scenes : Array.isArray(sc.segments) ? sc.segments : [];
+          const beats = Array.isArray(sc.points) ? sc.points : Array.isArray(sc.beats) ? sc.beats : Array.isArray(sc.scenes) ? sc.scenes : Array.isArray(sc.segments) ? sc.segments : [];
           tabBody = `
-            <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px;">
+              ${d.control.editable ? `<button class="btn btn-sm btn-primary" data-ctl="script-edit" data-id="${d.id}">Edit script</button>` : ""}
               <button class="btn btn-sm" id="toggle-script-raw">Raw JSON</button>
             </div>
             ${sc.title ? `<div class="script-card"><div class="faint" style="font-size:11px;text-transform:uppercase;">Title</div><div style="font-weight:650;font-size:14.5px;margin-top:2px;">${esc(sc.title)}</div></div>` : ""}
@@ -1718,7 +1811,7 @@
               <div class="script-card">
                 <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:4px;">
                   <strong style="color:var(--accent-hover);">Segment ${idx + 1}${b.kind ? ` · ${esc(b.kind)}` : ""}</strong>
-                  ${b.visual ? `<span class="faint">${esc(b.visual)}</span>` : ""}
+                  ${b.on_screen_text || b.visual ? `<span class="faint">On screen: ${esc(b.on_screen_text || b.visual)}</span>` : ""}
                 </div>
                 <div>${esc(typeof b === "string" ? b : b.text || b.narration || b.line || JSON.stringify(b))}</div>
               </div>
@@ -1762,8 +1855,9 @@
       }
 
       $("drawer-body").innerHTML = `
-        ${mediaHtml}
         ${diagHtml}
+        ${mediaHtml}
+        ${controlsHtml(d)}
         <div class="subtabs">
           <button class="subtab ${state.drawerTab === "gate" ? "active" : ""}" data-dtab="gate">Gate Scores (${d.gate_scores.length})</button>
           <button class="subtab ${state.drawerTab === "script" ? "active" : ""}" data-dtab="script">Script</button>
@@ -1779,6 +1873,8 @@
       $("drawer-body").querySelectorAll("[data-pick-asset]").forEach((btn) => {
         btn.onclick = () => { state.drawerAssetId = Number(btn.dataset.pickAsset); renderDrawer(d); };
       });
+      bindDiagnosisEvents($("drawer-body"));
+      syncRebuildFields();
       const rawBtn = $("toggle-script-raw");
       if (rawBtn) rawBtn.onclick = () => { state.drawerScriptRaw = !state.drawerScriptRaw; renderDrawer(d); };
     }
@@ -1798,15 +1894,6 @@
         toast(res.message || "Publishing paused", "success");
         $("pause-modal").classList.remove("open");
         await loadCore();
-      } catch (err) { toast(err.message, "error"); }
-    }
-
-    async function retryVideo(videoId) {
-      try {
-        const res = await api("/api/actions/retry-video", { method: "POST", body: JSON.stringify({ video_id: videoId }) });
-        toast(res.message || "Video requeued", "success");
-        await loadCore();
-        if (state.drawerVideoId === videoId) await openVideoDrawer(videoId);
       } catch (err) { toast(err.message, "error"); }
     }
 
@@ -1837,8 +1924,10 @@
       document.querySelectorAll("[data-open-video]").forEach((el) => {
         el.onclick = () => openVideoDrawer(Number(el.dataset.openVideo));
       });
-      document.querySelectorAll("[data-inline-retry]").forEach((el) => {
-        el.onclick = (e) => { e.stopPropagation(); retryVideo(Number(el.dataset.inlineRetry)); };
+      bindDiagnosisEvents($("view-root"));
+      makeKeyboardClickable($("view-root"));
+      document.querySelectorAll("[data-clear-filters]").forEach((el) => {
+        el.onclick = () => { Object.assign(state.videoFilter, { state: "all", format: "all", q: "" }); render(); };
       });
       document.querySelectorAll("[data-quick-job]").forEach((el) => {
         el.onclick = () => {
@@ -1876,10 +1965,15 @@
         el.onclick = async () => {
           state.healthChecks = null;
           render();
-          const res = await api("/api/health-checks");
-          state.healthChecks = res.checks || [];
-          render();
-          toast("Health checks updated", "success");
+          try {
+            const res = await api("/api/health-checks");
+            state.healthChecks = res.checks || [];
+            toast("Health checks updated", "success");
+          } catch (err) {
+            state.healthChecks = [];
+            toast(`Health checks could not run: ${err.message}`, "error");
+          }
+          if (state.tab === "system") render();
         };
       });
 
@@ -1954,8 +2048,13 @@
 
     async function switchTab(tab) {
       state.tab = tab;
-      await loadActiveTabData();
       render();
+      try {
+        await loadActiveTabData();
+      } catch (err) {
+        toast(`Could not load this page: ${err.message}`, "error");
+      }
+      if (state.tab === tab) render();
     }
 
     // -------------------------------------------------------- Command Palette
@@ -1978,6 +2077,7 @@
         { label: "Go to Videos & Pipeline", hint: "Tab", run: () => switchTab("videos") },
         { label: "Go to Ideas Bank", hint: "Tab", run: () => switchTab("ideas") },
         { label: "Go to Posts & Reports", hint: "Tab", run: () => switchTab("posts") },
+        { label: "Go to Settings", hint: "Tab", run: () => switchTab("settings") },
         { label: "Go to Live Logs", hint: "Tab", run: () => switchTab("logs") },
         { label: "Go to System & Safety", hint: "Tab", run: () => switchTab("system") },
         { label: "Toggle Light / Dark Theme", hint: "Action", run: toggleTheme },
@@ -2022,6 +2122,8 @@
         try {
           await api("/api/actions/shutdown", { method: "POST" });
           toast("Shutting down reels-bot Studio...", "info");
+          state.closed = true;
+          setOffline(true);
           setTimeout(() => window.close(), 300);
         } catch (err) { toast(err.message, "error"); }
       };
@@ -2053,19 +2155,21 @@
           e.preventDefault();
           openCmdPalette();
         } else if (e.key === "Escape") {
-          closeCmdPalette();
-          $("run-modal").classList.remove("open");
-          $("pause-modal").classList.remove("open");
-          if (state.drawerVideoId !== null) closeVideoDrawer();
+          const modal = document.querySelector(".modal-backdrop.open");
+          if (modal) modal.classList.remove("open");
+          else if (state.drawerVideoId !== null) closeVideoDrawer();
         }
       });
 
+      bindControls();
+      $("make-modal").onclick = (e) => { if (e.target === $("make-modal")) $("make-modal").classList.remove("open"); };
+      watchOverlays();
       loadCore();
       setInterval(() => {
-        if (state.autoRefresh && !document.hidden) loadCore({ silent: true });
+        if (state.autoRefresh && !document.hidden && !state.closed) loadCore({ silent: true });
       }, 15000);
       setInterval(() => {
-        if (!document.hidden && state.jobs.running_count > 0) pollJobs();
+        if (!document.hidden && !state.closed && (state.jobs.running_count > 0 || state.jobs.progress)) pollJobs();
       }, 2000);
     })();
   </script>

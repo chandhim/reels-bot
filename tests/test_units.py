@@ -296,6 +296,21 @@ def test_writer_retries_then_rejects() -> None:
     assert llm.calls["script"] == 3
 
 
+def test_single_tool_scripts_survive_numbered_points() -> None:
+    data = make_script("tool_spotlight", 1)
+    for i, point in enumerate(data["points"]):
+        point["tool_index"] = i
+    script = ScriptWriter(FakeLLM(script_queue=[data]), "m", []).write(tool_pages(), "tool_spotlight")
+    assert [p.tool_index for p in script.points] == [0, 0, 0]
+
+
+def test_points_must_show_different_sections() -> None:
+    data = make_script("tool_spotlight", 1)
+    data["points"][1]["scroll_target"] = data["points"][0]["scroll_target"]
+    problems = validate_script(Script.model_validate(data), tool_pages(), [], "tool_spotlight")
+    assert any("own scroll_target" in p for p in problems)
+
+
 def test_writer_prompt_forbids_unsourced_claims() -> None:
     prompt = ScriptWriter(FakeLLM(), "m", ["guaranteed"]).build_prompt(
         tool_pages(), "tool_spotlight", has_affiliate=True
@@ -421,11 +436,16 @@ def test_timeline_spotlight_layout() -> None:
         "tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], ["broll_0.mp4", "broll_1.mp4"], "hook", "cta"
     )
     kinds = [s.kind for s in tl.shots]
-    assert kinds == ["broll", "recording", "recording", "recording", "broll"]
-    assert tl.shots[0].end >= 3.0  # 0-3 s b-roll with hook
+    assert kinds == ["recording", "recording", "recording", "recording", "outro"]
+    assert tl.shots[0].end >= 3.0  # 0-3 s hook over the tool's own page
+    assert tl.shots[0].backdrop == "broll_0.mp4" and tl.shots[-1].backdrop == "broll_1.mp4"
     assert tl.shots[-1].duration <= 4.5  # CTA in the last 3-4 seconds
     assert tl.recording_share() >= 0.5
     assert tl.shots[2].layers[0].src_from == 6.0  # starts at point 2's highlight
+    for shot in tl.shots[1:4]:  # never runs on into the next point's section
+        window = rec.points[shot.point_index or 0]
+        used = shot.duration * shot.layers[0].playback_rate
+        assert used <= window.end_s - window.start_s + 0.05 or shot.layers[0].playback_rate == 0.5
 
 
 def test_timeline_split_screen_for_vs() -> None:
@@ -705,7 +725,7 @@ def test_status_report_and_summary(env: Env) -> None:
 
 def test_failed_stage_retries_then_rejects(env: Env) -> None:
     class BrokenRenderer:
-        def render(self, composition: str, props_path: Path, out_path: Path) -> None:
+        def render(self, composition: str, props_path: Path, out_path: Path, on_progress: object = None) -> None:
             raise RuntimeError("renderer crashed")
 
     env.sources = [FakeSource("hackernews", candidates(1))]

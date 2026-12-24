@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from collections.abc import Callable
 from dataclasses import asdict
@@ -10,10 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from reels_bot.broll.pexels import pick_clips
+from reels_bot.captions.align import build_captions
+from reels_bot.control import HELD_KEY, OWN_SCRIPT_KEY, check_make, marked, set_mark, stop_requested
 from reels_bot.db.models import PIPELINE_ORDER, Video, VideoState
 from reels_bot.formats import FORMATS, choose_format
 from reels_bot.ideas.score import IdeaService, affiliate_for
-from reels_bot.interfaces import PageBlocked, PointTiming, Word
+from reels_bot.interfaces import PageBlocked, PointTiming, Stop, Word
 from reels_bot.ops.killswitch import KillSwitch
 from reels_bot.ops.log import log_event
 from reels_bot.ops.scheduler import next_free_slot
@@ -23,6 +26,7 @@ from reels_bot.qa.duplicates import RECENT_POSTED, is_duplicate, pack, unpack
 from reels_bot.qa.factcheck import check_facts, split_sentences, unsupported
 from reels_bot.qa.gate import FRAME_COUNT, judge
 from reels_bot.record.detect import blocked_reason
+from reels_bot.recovery import FAILED_3_TIMES, MAX_ATTEMPTS, reset_for_retry, resume_state
 from reels_bot.render.remotion import build_props, composition_for, pick_music, write_props
 from reels_bot.render.timeline import RecordingInfo, build_timeline
 from reels_bot.script.writer import Script, ScriptRejected, ScriptWriter, ToolPage
@@ -30,14 +34,21 @@ from reels_bot.services import Services
 from reels_bot.stats import learn
 from reels_bot.voice.tts import SegmentTiming, make_voiceover, pick_voice
 
-MAX_ATTEMPTS = 3  # NFR-3
 MAX_GATE_ATTEMPTS = 2  # FR-GATE-3
 BROLL_MAX_S = 6.0
+CAPTIONS_SHARE = 0.1  # part of the render stage spent timing captions
+WORDS_PER_S = 2.7  # the voices speak 2.8 to 3.1 words a second
+FILM_MARGIN_S = 0.8
 IDEAS_PER_SLOT = 4  # ideas tried per needed video before giving up for the day
 
 
 class Reject(Exception):
     """The video must never be posted."""
+
+
+def narration_seconds(text: str) -> float:
+    """How long to film for a sentence, a little on the long side: the voice is made after the recording."""
+    return round(len(text.split()) / WORDS_PER_S + FILM_MARGIN_S, 2)
 
 
 class Producer:
@@ -48,6 +59,7 @@ class Producer:
         self.repo = services.repo
         self.killswitch = killswitch
         self.posts_per_day = posts_per_day
+        self.progress = services.progress
         self.writer = ScriptWriter(services.llm, self.cfg.gemini.text_model, self.cfg.quality.banned_words)
         self.stages: dict[str, Callable[[Video], VideoState]] = {
             VideoState.IDEA_SELECTED.value: self._script,
@@ -63,30 +75,37 @@ class Producer:
     def advance(self, video_id: int) -> Video:
         """Run stages until the video is queued, rejected or failed. Safe to re-run (NFR-2)."""
         video = self.repo.get_video(video_id)
+        set_mark(self.repo, HELD_KEY, video_id, False)  # continuing a held video approves its script
         while video.state in self.stages:
             stage = self.stages[video.state]
+            self.progress.stage(video)
             try:
                 next_state = stage(video)
             except Reject as exc:
-                log_event("video_rejected", video_id=video.id, state=video.state, reason=str(exc))
-                return self.repo.transition(
+                log_event("video_rejected", logging.WARNING, video_id=video.id, state=video.state, reason=str(exc))
+                video = self.repo.transition(
                     video.id, VideoState.REJECTED, str(exc)[:500], reject_reason=str(exc)[:1000]
                 )
             except Exception as exc:
-                return self._fail(video, exc)
-            video = self.repo.transition(video.id, next_state)
-            log_event("video_state", video_id=video.id, state=next_state.value)
+                video = self._fail(video, exc)
+            else:
+                video = self.repo.transition(video.id, next_state)
+                log_event("video_state", video_id=video.id, state=next_state.value)
+                if next_state == VideoState.SCRIPTED and self.cfg.review_scripts:
+                    set_mark(self.repo, HELD_KEY, video_id, True)
+                    break
+        self.progress.video_done(video)
         return video
 
     def _fail(self, video: Video, exc: Exception) -> Video:
         attempts = video.attempts + 1
         error = f"{type(exc).__name__}: {exc}"[:1000]
-        log_event("video_failed", video_id=video.id, state=video.state, attempts=attempts, error=error)
+        log_event("video_failed", logging.ERROR, video_id=video.id, state=video.state, attempts=attempts, error=error)
         if attempts >= MAX_ATTEMPTS:
             return self.repo.transition(
                 video.id,
                 VideoState.REJECTED,
-                "failed 3 times",
+                FAILED_3_TIMES,
                 attempts=attempts,
                 last_error=error,
                 reject_reason=f"failed {attempts} times; last error: {error}",
@@ -95,14 +114,35 @@ class Producer:
 
     def resume_unfinished(self) -> list[Video]:
         """Retry failed videos from their last finished state and continue interrupted ones."""
-        out = []
+        out: list[Video] = []
         for video in self.repo.videos_in([VideoState.FAILED]):
-            self.repo.transition(video.id, VideoState(video.last_good_state), "retry")
+            if stop_requested(self.repo):
+                return out
+            self.repo.transition(video.id, resume_state(self.repo, video), "retry")
             out.append(self.advance(video.id))
         in_progress = [s for s in PIPELINE_ORDER if s not in (VideoState.QUEUED, VideoState.POSTED)]
+        held = marked(self.repo, HELD_KEY)
         for video in self.repo.videos_in(in_progress):
+            if video.id in held:
+                continue
+            if stop_requested(self.repo):
+                return out
             out.append(self.advance(video.id))
         return out
+
+    def retry(self, video_id: int) -> Video:
+        """Restart one failed, rejected or interrupted video and run it to the end."""
+        return self.advance(reset_for_retry(self.repo, video_id).id)
+
+    def make(self, idea_ids: list[int], fmt: str, voice: str | None = None) -> Video:
+        """Make one video from ideas a person chose, skipping the automatic scoring and rotation."""
+        check_make(self.repo, idea_ids, fmt)
+        if voice and voice not in self.cfg.voice.voices:
+            raise ValueError(f"voice {voice!r} is not in the settings")
+        video = self._create_from(idea_ids, fmt)
+        if voice:
+            self.repo.update_video(video.id, voice=voice)
+        return self.advance(video.id)
 
     def queued_count(self) -> int:
         return len(self.repo.videos_in([VideoState.QUEUED]))
@@ -110,7 +150,8 @@ class Producer:
     def target_new(self, requested: int | None = None) -> int:
         """FR-SCH-1: enough for the next day's slots plus one spare; FR-KILL-2: at most 5 queued while paused."""
         queued = self.queued_count()
-        need = requested if requested is not None else max(0, self.posts_per_day + 1 - queued)
+        waiting = queued + len(marked(self.repo, HELD_KEY))
+        need = requested if requested is not None else max(0, self.posts_per_day + 1 - waiting)
         if self.killswitch.is_paused():
             need = min(need, max(0, 5 - queued))
         return need
@@ -118,22 +159,24 @@ class Producer:
     def produce(self, count: int | None = None) -> list[Video]:
         results = self.resume_unfinished()
         need = self.target_new(count)
-        if need <= 0:
+        if need <= 0 or stop_requested(self.repo):
             return results
         ideas = IdeaService(self.repo, self.cfg, self.s.llm, self.s.pages, learn.category_bonus(self.repo))
         fresh = self.repo.ideas_with_status("new")
         if not fresh:
+            self.progress.note("Looking for new ideas")
             ideas.store(ideas.collect(self.s.sources))
             fresh = self.repo.ideas_with_status("new")
+        self.progress.note(f"Scoring {len(fresh)} ideas")
         ranked = [r.idea_id for r in ideas.rank(fresh)]
         made = 0
         tries = 0
-        while made < need and ranked and tries < need * IDEAS_PER_SLOT:
+        while made < need and ranked and tries < need * IDEAS_PER_SLOT and not stop_requested(self.repo):
             tries += 1
             video = self._create_video(ranked)
             video = self.advance(video.id)
             results.append(video)
-            if video.state == VideoState.QUEUED.value:
+            if video.state == VideoState.QUEUED.value or video.id in marked(self.repo, HELD_KEY):
                 made += 1
         log_event("produce_done", made=made, needed=need, tried=tries)
         return results
@@ -152,6 +195,9 @@ class Producer:
         )
         chosen = ranked[: FORMATS[fmt].tools]
         del ranked[: len(chosen)]
+        return self._create_from(chosen, fmt)
+
+    def _create_from(self, chosen: list[int], fmt: str) -> Video:
         tools = []
         for idea_id in chosen:
             idea = self.repo.get_idea(idea_id)
@@ -165,7 +211,7 @@ class Producer:
                     "page_text": "",
                 }
             )
-        video = self.repo.create_video(lead.id, fmt)
+        video = self.repo.create_video(chosen[0], fmt)
         self.repo.update_video(video.id, tools_json=json.dumps(tools))
         log_event("video_created", video_id=video.id, format=fmt, tools=[t["domain"] for t in tools])
         return self.repo.get_video(video.id)
@@ -284,6 +330,7 @@ class Producer:
 
     def _script(self, video: Video) -> VideoState:
         self._write_script(video, video.feedback)
+        set_mark(self.repo, OWN_SCRIPT_KEY, video.id, False)
         return VideoState.SCRIPTED
 
     def _record(self, video: Video) -> VideoState:
@@ -292,10 +339,13 @@ class Producer:
         self.repo.delete_assets(video.id, "recording")
         work = self.work(video)
         for tool_index, tool in enumerate(tools):
+            self.progress.step(tool_index / len(tools), f"Recording {tool['domain']}")
             point_ids = [i for i, p in enumerate(script.points) if p.tool_index == tool_index]
-            targets = [script.points[i].scroll_target for i in point_ids]
+            points = [script.points[i] for i in point_ids]
+            stops = [Stop(p.scroll_target, p.narration, narration_seconds(p.narration)) for p in points]
             try:
-                result = self.s.recorder.record(tool["url"], targets, work / f"rec_{tool_index}")
+                intro = narration_seconds(script.hook)
+                result = self.s.recorder.record(tool["url"], stops, work / f"rec_{tool_index}", intro)
             except PageBlocked as exc:
                 raise Reject(f"{tool['domain']}: {exc}") from exc
             timings = [
@@ -316,7 +366,8 @@ class Producer:
         script = self.script_of(video)
         voice = video.voice or pick_voice(self.cfg.voice.voices, self.repo.kv_get("recent_voices", []))
         self.repo.delete_assets(video.id, "voice")
-        vo = make_voiceover(self.s.tts, self.s.media, script.segments(), voice, self.work(video) / "voice")
+        out_dir = self.work(video) / "voice"
+        vo = make_voiceover(self.s.tts, self.s.media, script.segments(), voice, out_dir, self._voice_step)
         self.repo.add_asset(
             video.id,
             "voice",
@@ -329,6 +380,9 @@ class Producer:
             self.repo.update_video(video.id, voice=voice)
         return VideoState.VOICED
 
+    def _voice_step(self, index: int, total: int) -> None:
+        self.progress.step(index / total, f"Speaking part {index + 1} of {total}")
+
     def _broll(self, video: Video) -> VideoState:
         script = self.script_of(video)
         self.repo.delete_assets(video.id, "broll")
@@ -340,6 +394,7 @@ class Producer:
         clips = pick_clips(self.s.stock, script.broll_queries, used, want=2)
         work = self.work(video)
         for i, clip in enumerate(clips):
+            self.progress.step(i / len(clips), f"Downloading stock clip {i + 1} of {len(clips)}")
             raw = work / f"broll_raw_{i}.mp4"
             final = work / f"broll_{i}.mp4"
             self.s.stock.download(clip, raw)
@@ -366,6 +421,7 @@ class Producer:
         script = self.script_of(video)
         work = self.work(video)
         voice_asset = self.repo.assets(video.id, "voice")[-1]
+        self.progress.step(0.0, "Timing the captions")
         words = self.s.transcriber.transcribe(Path(voice_asset.path))
         captions_path = work / "captions.json"
         captions_path.write_text(json.dumps([asdict(w) for w in words]), encoding="utf-8")
@@ -397,11 +453,12 @@ class Producer:
         )
         tools = [{"name": t["name"], "domain": t["domain"]} for t in self.tools_of(video)]
         voice_src = Path(voice_asset.path).relative_to(work).as_posix()
-        props = build_props(video.format, timeline, words, voice_src, music_src, tools)
+        captions = build_captions(words, script.segments(), [s.start_s for s in segments])
+        props = build_props(video.format, timeline, captions, voice_src, music_src, tools)
         props_path = work / "props.json"
         write_props(props_path, props)
         final = work / "final.mp4"
-        self.s.renderer.render(composition_for(video.format), props_path, final)
+        self.s.renderer.render(composition_for(video.format), props_path, final, self._render_step)
         self.repo.delete_assets(video.id, "render")
         self.repo.add_asset(
             video.id,
@@ -411,6 +468,9 @@ class Producer:
             {"recording_share": round(timeline.recording_share(), 3)},
         )
         return VideoState.RENDERED
+
+    def _render_step(self, fraction: float, detail: str) -> None:
+        self.progress.step(CAPTIONS_SHARE + (1 - CAPTIONS_SHARE) * fraction, detail)
 
     def _music(self, video: Video, work: Path) -> str | None:
         existing = self.repo.assets(video.id, "music")
@@ -453,6 +513,7 @@ class Producer:
     def _gate(self, video: Video, script: Script, caption: str, final: Path) -> VideoState:
         """FR-GATE-1..4."""
         q = self.cfg.quality
+        self.progress.step(0.5, "Reviewing the finished video")
         frames = self.s.media.sample_frames(final, FRAME_COUNT)
         result = judge(
             self.s.llm,
@@ -474,8 +535,13 @@ class Producer:
         self.repo.update_video(video.id, gate_attempts=attempt)
         if result.passed:
             return VideoState.CHECKED
-        if attempt >= MAX_GATE_ATTEMPTS:
-            raise Reject(f"score gate failed twice (avg {result.average:.1f})")
+        own_script = video.id in marked(self.repo, OWN_SCRIPT_KEY)
+        if own_script or attempt >= MAX_GATE_ATTEMPTS:
+            worst = min(result.scores, key=lambda c: result.scores[c])
+            raise Reject(
+                f"score gate failed {'with your script' if own_script else 'twice'} (avg {result.average:.1f}); "
+                f"weakest: {worst} {result.scores[worst]:.0f}/10 - {result.reasons.get(worst, '')}"
+            )
         log_event("gate_retry", video_id=video.id, scores=result.scores)
         self._write_script(self.repo.get_video(video.id), result.feedback())
         return VideoState.SCRIPTED

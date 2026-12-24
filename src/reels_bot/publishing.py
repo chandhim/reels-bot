@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
+from reels_bot.control import APPROVED_KEY, marked
 from reels_bot.db.models import Video, VideoState
 from reels_bot.http import MAX_RETRIES, backoff_delay
 from reels_bot.interfaces import Publisher, PublishError, PublishRequest, PublishResult
@@ -197,8 +198,12 @@ class PublishService:
             log_event("publish_skipped_paused")
             return None
         now = self.s.now()
+        queued = self.repo.videos_in([VideoState.QUEUED])
+        if self.cfg.require_approval:
+            approved = marked(self.repo, APPROVED_KEY)
+            queued = [v for v in queued if v.id in approved]
         due = sorted(
-            (v for v in self.repo.videos_in([VideoState.QUEUED]) if v.slot_at and v.slot_at <= now),
+            (v for v in queued if v.slot_at and v.slot_at <= now),
             key=lambda v: v.slot_at or now,
         )
         if not due:

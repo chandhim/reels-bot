@@ -178,6 +178,7 @@ def run_desktop(
     if open_window:
         proc = launch_window(url, settings.paths.data / "studio_profile")
         if proc is not None:
+
             def _watch_window(p: subprocess.Popen[bytes]) -> None:
                 p.wait()
                 request_shutdown()

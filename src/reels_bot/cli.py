@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
@@ -19,6 +20,8 @@ auth_app = typer.Typer(add_completion=False, help="One-time sign-in for each pla
 app.add_typer(auth_app, name="auth")
 
 T = TypeVar("T")
+PRODUCTION_LOCK = "produce"  # produce, run-once and retry all change the same videos
+LOCK_POLL_S = 3.0
 
 
 def project_root() -> Path:
@@ -41,17 +44,26 @@ def _app_for(settings: Settings):  # type: ignore[no-untyped-def]
     from reels_bot.services import build_services
 
     repo = Repo.open(settings.paths.db)
-    return App(build_services(settings, repo))
+    services = build_services(settings, repo)
+    services.progress.echo = typer.echo
+    return App(services)
 
 
-def _locked(settings: Settings, name: str, fn: Callable[[], T]) -> T:
-    try:
-        with file_lock(settings.paths.locks / f"{name}.lock"):
-            return fn()
-    except LockBusy as exc:
-        log_event("lock_busy", command=name)
-        typer.echo(f"Skipped: {exc}")
-        raise typer.Exit(0) from exc
+def _locked(settings: Settings, name: str, fn: Callable[[], T], *, wait: bool = False) -> T:
+    announced = False
+    while True:
+        try:
+            with file_lock(settings.paths.locks / f"{name}.lock"):
+                return fn()
+        except LockBusy as exc:
+            if not wait:
+                log_event("lock_busy", command=name)
+                typer.echo(f"Skipped: {exc}")
+                raise typer.Exit(0) from exc
+        if not announced:
+            typer.echo("Waiting for the current run to finish...")
+            announced = True
+        time.sleep(LOCK_POLL_S)
 
 
 @app.command()
@@ -165,10 +177,59 @@ def produce(
         refresh_meta_tokens(HttpClient(bot.repo), TokenStore(settings.paths.tokens), bot.s.alerter)
         videos = bot.produce(count)
         bot.cleanup()
-        for v in videos:
-            typer.echo(f"video {v.id}: {v.state}" + (f" ({v.reject_reason})" if v.reject_reason else ""))
+        if not videos:
+            typer.echo("No video was made: the queue is already full or no usable ideas were found.")
 
-    _locked(settings, "produce", run)
+    _locked(settings, PRODUCTION_LOCK, run)
+
+
+@app.command()
+def retry(video_ids: list[int] = typer.Argument(..., help="Video ids to restart.")) -> None:
+    """Restart failed, rejected or interrupted videos and run them through to the queue."""
+    settings = _settings()
+
+    def run() -> None:
+        _app_for(settings).retry(video_ids)
+
+    _locked(settings, PRODUCTION_LOCK, run, wait=True)
+
+
+@app.command()
+def make(
+    idea_ids: list[int] = typer.Argument(..., help="Idea ids: 1, or 2-3 for formats that compare tools."),
+    fmt: str = typer.Option("tool_spotlight", "--format", help="Video format."),
+    voice: str | None = typer.Option(None, "--voice", help="A voice from config.yaml (default: next in turn)."),
+) -> None:
+    """Make one video from ideas you choose."""
+    settings = _settings()
+
+    def run() -> None:
+        try:
+            _app_for(settings).make(idea_ids, fmt, voice)
+        except ValueError as exc:
+            typer.secho(str(exc), fg=typer.colors.RED, err=True)
+            raise typer.Exit(2) from exc
+
+    _locked(settings, PRODUCTION_LOCK, run, wait=True)
+
+
+@app.command()
+def publish(video_id: int = typer.Argument(..., help="Queued video to post now.")) -> None:
+    """Post one queued video now, whatever its slot."""
+    settings = _settings()
+
+    def run() -> None:
+        try:
+            results = _app_for(settings).publish(video_id)
+        except ValueError as exc:
+            typer.secho(str(exc), fg=typer.colors.RED, err=True)
+            raise typer.Exit(2) from exc
+        for platform, outcome in results.items():
+            typer.echo(f"{platform}: {outcome}")
+        if "failed" in results.values():
+            raise typer.Exit(1)
+
+    _locked(settings, "publish-due", run, wait=True)
 
 
 @app.command("publish-due")
@@ -209,7 +270,7 @@ def run_once(
         for platform, outcome in results.items():
             typer.echo(f"{platform}: {outcome}")
 
-    _locked(settings, "run-once", run)
+    _locked(settings, PRODUCTION_LOCK, run)
 
 
 @app.command("collect-stats")

@@ -15,7 +15,7 @@ const defaults: VideoProps = {
   shots: [],
   captions: [],
   tools: [],
-  safeZone: {bottomPct: 20, rightPct: 15, captionTopPct: 58, captionLeftPct: 6},
+  safeZone: {bottomPct: 20, rightPct: 15, captionTopPct: 65, captionLeftPct: 6},
 };
 
 const metadata: CalculateMetadataFunction<VideoProps> = ({props}) => ({

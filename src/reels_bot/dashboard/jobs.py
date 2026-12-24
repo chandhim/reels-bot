@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -14,8 +14,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from reels_bot.ops.proc import kill_tree
+
 ALLOWED_COMMANDS: dict[str, str] = {
     "produce": "Produce new video(s) into the queue",
+    "make": "Make a video from your idea",
+    "publish": "Post one video now",
+    "retry": "Retry failed or rejected video(s)",
     "publish-due": "Publish queued video(s) whose slot has passed",
     "run-once": "Produce 1 video and publish immediately",
     "collect-stats": "Collect 48h/7d stats and update weekly report",
@@ -25,6 +30,13 @@ ALLOWED_COMMANDS: dict[str, str] = {
 
 MAX_OUTPUT_LINES = 300
 MAX_HISTORY = 25
+MAX_RETRY_IDS = 25
+
+
+def _positive_ids(value: Any, name: str) -> list[str]:
+    if not isinstance(value, list) or not value or not all(type(i) is int and i > 0 for i in value):
+        raise ValueError(f"{name} must be a non-empty list of numbers")
+    return [str(i) for i in value]
 
 
 def _now_iso() -> str:
@@ -76,6 +88,18 @@ class JobRunner:
             if raw_count is not None:
                 count = max(1, min(10, int(raw_count)))
                 args.extend(["--count", str(count)])
+        elif command == "retry":
+            args.extend(_positive_ids(options.get("video_ids"), "video_ids")[:MAX_RETRY_IDS])
+        elif command == "publish":
+            args.extend(_positive_ids([options.get("video_id")], "video_id"))
+        elif command == "make":
+            args.extend(_positive_ids(options.get("idea_ids"), "idea_ids"))
+            for name in ("format", "voice"):
+                value = options.get(name)
+                if value and not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", str(value)):
+                    raise ValueError(f"{name} is not valid")
+                if value:
+                    args.extend([f"--{name}", str(value)])
         elif command == "run-once":
             if options.get("publish_now", True):
                 args.append("--publish-now")
@@ -89,10 +113,10 @@ class JobRunner:
 
         with self._lock:
             for existing in self._jobs:
-                if existing.status == "running" and existing.command == command:
+                if existing.status == "running" and existing.args == cli_args:
                     return {
                         "ok": False,
-                        "error": f"A '{command}' job is already running.",
+                        "error": f"'{' '.join(cli_args)}' is already running.",
                         "job": existing.to_dict(),
                     }
 
@@ -113,6 +137,7 @@ class JobRunner:
                 errors="replace",
                 bufsize=1,
                 creationflags=creationflags,
+                start_new_session=os.name != "nt",
             )
             job._proc = proc
             self._jobs.insert(0, job)
@@ -155,8 +180,7 @@ class JobRunner:
             job.status = "cancelled"
             job.output.append("[cancelled by admin]")
             proc = job._proc
-        with contextlib.suppress(OSError):
-            proc.terminate()
+        kill_tree(proc)
         return {"ok": True, "message": f"Stopped '{job.command}' job."}
 
     def list_jobs(self) -> dict[str, Any]:
@@ -174,5 +198,4 @@ class JobRunner:
         with self._lock:
             procs = [j._proc for j in self._jobs if j.status == "running" and j._proc is not None]
         for proc in procs:
-            with contextlib.suppress(OSError):
-                proc.terminate()
+            kill_tree(proc)

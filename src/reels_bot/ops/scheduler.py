@@ -11,6 +11,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from reels_bot.ops.proc import pid_alive
+
 LOCK_MAX_AGE_S = 6 * 3600
 CLEAN_DAYS_FOR_TWO_POSTS = 14
 
@@ -19,11 +21,22 @@ class LockBusy(RuntimeError):
     pass
 
 
+def _is_stale(path: Path, max_age_s: float) -> bool:
+    """A lock is stale when it is very old or the run that made it is gone (stopped, crashed, PC restarted)."""
+    try:
+        if time.time() - path.stat().st_mtime > max_age_s:
+            return True
+        pid = int(json.loads(path.read_text(encoding="utf-8"))["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False  # being written or removed right now
+    return not pid_alive(pid)
+
+
 @contextmanager
 def file_lock(path: Path, max_age_s: float = LOCK_MAX_AGE_S) -> Iterator[None]:
-    """Stop two runs of the same command overlapping (FR-SCH-3). A lock older than max_age_s is stale."""
+    """Stop two runs of the same command overlapping (FR-SCH-3). A stale lock is replaced."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and time.time() - path.stat().st_mtime > max_age_s:
+    if _is_stale(path, max_age_s):
         path.unlink(missing_ok=True)
     try:
         fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)

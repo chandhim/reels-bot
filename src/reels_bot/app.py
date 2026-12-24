@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from reels_bot.control import APPROVED_KEY, ControlError, VideoControl, request_stop, set_mark, stop_requested
 from reels_bot.db.models import Video, VideoState
 from reels_bot.interfaces import PublishError, PublishRequest
 from reels_bot.ops.killswitch import KillSwitch
@@ -14,6 +17,7 @@ from reels_bot.ops.log import log_event
 from reels_bot.ops.scheduler import effective_posts_per_day
 from reels_bot.publish.common import youtube_title
 from reels_bot.publishing import PublishService
+from reels_bot.recovery import NotRetryable
 from reels_bot.services import Services
 from reels_bot.stages import Producer
 from reels_bot.stats import learn
@@ -50,16 +54,58 @@ class App:
 
     # -------------------------------------------------------------- commands
     def produce(self, count: int | None = None) -> list[Video]:
-        videos = self.producer.produce(count)
+        with self._run("Producing videos"):
+            videos = self.producer.produce(count)
         self.daily_summary()
         return videos
+
+    def retry(self, video_ids: list[int]) -> list[Video]:
+        """Restart the given videos one after another; a video that cannot be retried is skipped."""
+        done: list[Video] = []
+        with self._run("Retrying " + ", ".join(f"#{i}" for i in video_ids)):
+            for video_id in video_ids:
+                if stop_requested(self.repo):
+                    break
+                try:
+                    done.append(self.producer.retry(video_id))
+                except (KeyError, NotRetryable) as exc:
+                    self.s.progress.echo(f"video {video_id}: skipped - {exc}")
+        return done
+
+    def make(self, idea_ids: list[int], fmt: str, voice: str | None = None) -> Video:
+        """Make one video from the ideas, format and voice a person chose."""
+        with self._run("Making a video from your idea"):
+            return self.producer.make(idea_ids, fmt, voice)
+
+    def publish(self, video_id: int) -> dict[str, str]:
+        """Post one queued video now, whatever its slot."""
+        video = VideoControl(self.repo, self.cfg).check_publishable(video_id)
+        if self.killswitch.is_paused():
+            raise ControlError("Publishing is paused. Resume it first.")
+        set_mark(self.repo, APPROVED_KEY, video_id, True)
+        return self.publisher.publish_now(video)
+
+    @contextmanager
+    def _run(self, title: str) -> Iterator[None]:
+        """Publish live progress for the length of a production run."""
+        request_stop(self.repo, False)
+        self.s.progress.start_run(title)
+        error: str | None = None
+        try:
+            yield
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"[:1000]
+            raise
+        finally:
+            self.s.progress.finish_run(error)
 
     def publish_due(self) -> Video | None:
         return self.publisher.publish_due()
 
     def run_once(self, publish_now: bool) -> tuple[Video | None, dict[str, str]]:
         """Make one video and (optionally) post it straight away (first live test, AT-7)."""
-        videos = self.producer.produce(count=1)
+        with self._run("Producing one video"):
+            videos = self.producer.produce(count=1)
         queued = [v for v in videos if v.state == VideoState.QUEUED.value]
         if not queued:
             return (videos[-1] if videos else None), {}

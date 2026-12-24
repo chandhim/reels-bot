@@ -11,19 +11,19 @@ PAGE TEXT (the ONLY source of facts):
 
 Rules:
 1. Every claim must be found in the PAGE TEXT. Do not add facts, numbers, users, awards or comparisons that are not there.
-2. Do not mention any price unless that exact price appears in the PAGE TEXT.
+2. Write numbers and units as digits, exactly as the page does (480p, 45 seconds, 20%); never spell them out. Do not mention any price unless that exact price appears in the PAGE TEXT.
 3. Never use these words or phrases: {{banned_words}}.
-4. "hook": at most 12 words, a plain, curiosity-driven opening line.
-5. "points": exactly 3. For each:
-   - "on_screen_text": at most 6 words.
-   - "narration": one or two plain sentences.
-   - "scroll_target": a heading or short phrase (3-8 words) COPIED EXACTLY, character for character, from the PAGE TEXT, so a browser can find it and scroll to it.
+4. "hook": 6 to 10 words (12 is the hard limit, count them), a plain, curiosity-driven opening line.
+5. "points": exactly 3, each about a DIFFERENT section of the page, in the order the sections appear on it. For each:
+   - "on_screen_text": 2 to 5 words, starting with a verb, that make sense with the sound off.
+   - "narration": one or two plain sentences about what the viewer is looking at in that section, with a specific detail from it.
+   - "scroll_target": the heading of the section this narration describes, or a short phrase in it. It is shown on screen while the narration plays, so the two must match. A heading or short phrase (3-8 words) COPIED EXACTLY, character for character, from the PAGE TEXT, so a browser can find it and scroll to it.
 6. "cta": one short sentence asking viewers to follow for a new AI tool every day.{{cta_extra}}
-7. Total spoken words in hook + all point narrations + cta must be between 75 and 110.
+7. Total spoken words in hook + all point narrations + cta must be between 75 and 110. Aim for about 90: roughly 23 to 27 words of narration per point.
 8. "title": at most 70 characters, no hashtags, no clickbait.
 9. "caption": at most 300 characters, plain and helpful.{{caption_extra}}
 10. "hashtags": 3 to 5, each starting with #.
-11. "broll_queries": exactly 2 short stock-video search phrases (no brand names), e.g. "person typing laptop".
+11. "broll_queries": exactly 2 short stock-video search phrases (no brand names) that show the situation the viewer is in, not the software, e.g. "traveler packing passport".
 12. "format": "{{format}}".
 {{examples}}{{feedback}}
 Return only JSON that matches the schema.

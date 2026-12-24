@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -26,6 +27,15 @@ class PageSnapshot:
     text: str
     html: str
     title: str = ""
+
+
+@dataclass(frozen=True)
+class Stop:
+    """One section of a page to film while the voice talks about it."""
+
+    target: str  # phrase copied from the page
+    narration: str  # used to find a fitting section when the phrase is gone
+    hold_s: float
 
 
 @dataclass(frozen=True)
@@ -150,7 +160,7 @@ class PageLoader(Protocol):
 
 
 class Recorder(Protocol):
-    def record(self, url: str, targets: list[str], out_dir: Path) -> RecordingResult: ...
+    def record(self, url: str, stops: list[Stop], out_dir: Path, intro_s: float) -> RecordingResult: ...
 
 
 class TTS(Protocol):
@@ -186,7 +196,13 @@ class Transcriber(Protocol):
 
 
 class Renderer(Protocol):
-    def render(self, composition: str, props_path: Path, out_path: Path) -> None: ...
+    def render(
+        self,
+        composition: str,
+        props_path: Path,
+        out_path: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> None: ...
 
 
 class Publisher(Protocol):

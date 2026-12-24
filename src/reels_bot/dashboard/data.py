@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 
 from reels_bot.config import Settings, load_app_config
+from reels_bot.control import APPROVED_KEY, HELD_KEY, VideoControl, marked, stop_requested
 from reels_bot.db.models import (
     PIPELINE_ORDER,
     ApiUsage,
@@ -31,8 +32,10 @@ from reels_bot.db.repo import Repo
 from reels_bot.doctor import check_settings
 from reels_bot.ops.alerts import NullAlerter
 from reels_bot.ops.killswitch import EVENTS_KEY, KillSwitch
+from reels_bot.ops.progress import read_last_run, read_progress
 from reels_bot.ops.scheduler import effective_posts_per_day
 from reels_bot.ops.tokens import TokenStore, days_left
+from reels_bot.recovery import NotRetryable, check_retryable, diagnose
 
 WORK_RETENTION_DAYS = 7
 
@@ -125,10 +128,6 @@ class DashboardData:
                 usage_by_day[u.day]["errors"] += u.errors
         usage_trend = [{"day": d, **vals} for d, vals in usage_by_day.items()]
 
-        first_posts = self.repo.recent_posts(1_000_000)
-        first_at = first_posts[-1].posted_at if first_posts else None
-        eff_ppd = effective_posts_per_day(cfg.posts_per_day, self.killswitch.last_event_at(), first_at, now)
-
         return {
             "generated_at": _iso(now),
             "system": {
@@ -139,7 +138,9 @@ class DashboardData:
                 "pause_since": pause.since,
                 "pause_until": pause.until,
                 "posts_per_day_config": cfg.posts_per_day,
-                "posts_per_day_effective": eff_ppd,
+                "posts_per_day_effective": self.posts_per_day(),
+                "require_approval": cfg.require_approval,
+                "review_scripts": cfg.review_scripts,
                 "slots": cfg.slots,
                 "produce_at": cfg.produce_at,
                 "timezone_local": cfg.timezone_local,
@@ -184,6 +185,12 @@ class DashboardData:
             "killswitch_events": list(reversed(self.repo.kv_get(EVENTS_KEY, [])))[:20],
         }
 
+    def posts_per_day(self) -> int:
+        posts = self.repo.recent_posts(1_000_000)
+        first_at = posts[-1].posted_at if posts else None
+        configured = self.settings.config.posts_per_day
+        return effective_posts_per_day(configured, self.killswitch.last_event_at(), first_at, utcnow())
+
     def _platform_health(self) -> list[dict[str, Any]]:
         cfg = self.settings.config.platforms
         store = TokenStore(self.settings.paths.tokens)
@@ -206,6 +213,30 @@ class DashboardData:
                 }
             )
         return out
+
+    # ---------------------------------------------------------------- progress
+    def progress(self) -> dict[str, Any]:
+        """The run in progress (started here or by the schedule) and how the last one ended."""
+        names: dict[int, str] = {}
+        current = read_progress(self.repo)
+        last = read_last_run(self.repo)
+        ids = [r["video_id"] for r in (last or {}).get("results", [])]
+        if current and current.get("video_id"):
+            ids.append(current["video_id"])
+        if ids:
+            with self.repo.session() as s:
+                rows = s.execute(select(Video.id, Idea.name).join(Idea).where(Video.id.in_(ids))).all()
+            names = {int(vid): str(name) for vid, name in rows}
+        if current:
+            current = {**current, "stopping": stop_requested(self.repo)}
+            current = {**current, "video_name": names.get(current.get("video_id") or 0)}
+        if last:
+            last = {**last, "results": [{**r, "name": names.get(r["video_id"])} for r in last.get("results", [])]}
+        return {"progress": current, "last_run": last}
+
+    def running_video_id(self) -> int | None:
+        current = read_progress(self.repo)
+        return current.get("video_id") if current else None
 
     # ------------------------------------------------------------------ videos
     def list_videos(
@@ -246,7 +277,7 @@ class DashboardData:
 
             if video_ids:
                 for g in s.scalars(
-                    select(GateScore).where(GateScore.video_id.in_(video_ids)).order_by(GateScore.attempt.asc())
+                    select(GateScore).where(GateScore.video_id.in_(video_ids)).order_by(GateScore.id.asc())
                 ):
                     gates_by_vid.setdefault(g.video_id, []).append(g)
                 for a in s.scalars(select(Asset).where(Asset.video_id.in_(video_ids))):
@@ -255,6 +286,8 @@ class DashboardData:
                     posts_by_vid.setdefault(p.video_id, []).append(p)
 
         q = (query or "").strip().lower()
+        running_id = self.running_video_id()
+        approved, held = marked(self.repo, APPROVED_KEY), marked(self.repo, HELD_KEY)
         items: list[dict[str, Any]] = []
         for v, idea in rows:
             if q:
@@ -270,6 +303,7 @@ class DashboardData:
             render_asset = next((a for a in assets if a.kind == "render" and Path(a.path).exists()), None)
             rec_asset = next((a for a in assets if a.kind == "recording" and Path(a.path).exists()), None)
             posts = posts_by_vid.get(v.id, [])
+            diagnosis = diagnose(v, gates, running=v.id == running_id, held=v.id in held)
 
             items.append(
                 {
@@ -286,6 +320,9 @@ class DashboardData:
                     "voice": v.voice,
                     "attempts": v.attempts,
                     "gate_attempts": v.gate_attempts,
+                    "diagnosis": diagnosis.to_dict() if diagnosis else None,
+                    "running": v.id == running_id,
+                    "approved": v.id in approved,
                     "reject_reason": v.reject_reason,
                     "last_error": v.last_error,
                     "slot_at": _iso(v.slot_at),
@@ -327,7 +364,7 @@ class DashboardData:
                 return None
             idea = s.get(Idea, video.idea_id)
             gates = list(
-                s.scalars(select(GateScore).where(GateScore.video_id == video_id).order_by(GateScore.attempt.asc()))
+                s.scalars(select(GateScore).where(GateScore.video_id == video_id).order_by(GateScore.id.asc()))
             )
             history = list(
                 s.scalars(select(StateChange).where(StateChange.video_id == video_id).order_by(StateChange.id.asc()))
@@ -340,6 +377,9 @@ class DashboardData:
                 for st in s.scalars(select(Stat).where(Stat.post_id.in_(post_ids))):
                     stats_by_post.setdefault(st.post_id, []).append(st)
 
+        running = video.id == self.running_video_id()
+        control = VideoControl(self.repo, self.settings.config).options(video, running=running)
+        diagnosis = diagnose(video, gates, running=running, held=control["held"])
         asset_items: list[dict[str, Any]] = []
         work_root = self.settings.paths.work.resolve()
         for a in assets:
@@ -390,6 +430,9 @@ class DashboardData:
             "attempts": video.attempts,
             "gate_attempts": video.gate_attempts,
             "feedback": video.feedback,
+            "diagnosis": diagnosis.to_dict() if diagnosis else None,
+            "running": running,
+            "control": control,
             "reject_reason": video.reject_reason,
             "last_error": video.last_error,
             "slot_at": _iso(video.slot_at),
@@ -477,8 +520,7 @@ class DashboardData:
         for idea in rows:
             if q:
                 hay = (
-                    f"{idea.name} {idea.domain} {idea.description}"
-                    f" {idea.category or ''} {idea.skip_reason or ''}"
+                    f"{idea.name} {idea.domain} {idea.description} {idea.category or ''} {idea.skip_reason or ''}"
                 ).lower()
                 if q not in hay:
                     continue
@@ -645,30 +687,19 @@ class DashboardData:
         self.killswitch.pause(clean_kind, clean_reason)
         return {"ok": True, "message": f"Publishing paused ({clean_kind})."}
 
-    def retry_video(self, video_id: int) -> dict[str, Any]:
-        try:
-            video = self.repo.get_video(video_id)
-        except KeyError:
-            return {"ok": False, "error": f"Video #{video_id} not found."}
-        if video.state not in {VideoState.FAILED.value, VideoState.REJECTED.value}:
-            return {"ok": False, "error": f"Video #{video_id} is '{video.state}'; only failed/rejected can be retried."}
-        target_name = video.last_good_state or VideoState.IDEA_SELECTED.value
-        try:
-            target = VideoState(target_name)
-        except ValueError:
-            target = VideoState.IDEA_SELECTED
-        if target not in PIPELINE_ORDER or target in {VideoState.POSTED, VideoState.QUEUED}:
-            target = VideoState.IDEA_SELECTED
-        self.repo.transition(
-            video_id,
-            target,
-            note="requeued from admin dashboard",
-            attempts=0,
-            gate_attempts=0,
-            last_error=None,
-            reject_reason=None,
-        )
-        return {"ok": True, "state": target.value, "message": f"Video #{video_id} reset to {target.value}."}
+    def retry_problem(self, video_ids: list[int]) -> str | None:
+        """Why these videos cannot be retried, or None if they can."""
+        running_id = self.running_video_id()
+        for video_id in video_ids:
+            try:
+                check_retryable(self.repo.get_video(video_id))
+            except KeyError:
+                return f"Video #{video_id} was not found."
+            except NotRetryable as exc:
+                return str(exc)
+            if video_id == running_id:
+                return f"Video #{video_id} is being produced right now."
+        return None
 
     def cleanup_work(self) -> dict[str, Any]:
         cutoff = utcnow() - timedelta(days=WORK_RETENTION_DAYS)

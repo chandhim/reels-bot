@@ -134,6 +134,13 @@ class ScriptRejected(RuntimeError):
     pass
 
 
+def _with_known_tools(script: Script, tool_count: int) -> Script:
+    """With a single tool every point is about it, even when the model numbers the points instead."""
+    if tool_count != 1:
+        return script
+    return script.model_copy(update={"points": [p.model_copy(update={"tool_index": 0}) for p in script.points]})
+
+
 def validate_script(script: Script, tools: list[ToolPage], banned: list[str], fmt: str) -> list[str]:
     """Rules the schema cannot express. Returns a list of problems (empty = valid)."""
     problems: list[str] = []
@@ -148,6 +155,9 @@ def validate_script(script: Script, tools: list[ToolPage], banned: list[str], fm
             continue
         if normalise(point.scroll_target) not in normalise(tools[point.tool_index].page_text):
             problems.append(f"point {i + 1} scroll_target is not copied exactly from the page: {point.scroll_target!r}")
+    places = [(p.tool_index, normalise(p.scroll_target)) for p in script.points]
+    if len(set(places)) < len(places):
+        problems.append("each point needs its own scroll_target, from a different section of the page")
     all_text = " ".join(
         [script.title, script.caption, script.narration_text(), *(p.on_screen_text for p in script.points)]
     )
@@ -232,7 +242,7 @@ class ScriptWriter:
             )
             raw = self.llm.generate_json(self.model, prompt, SCRIPT_JSON_SCHEMA)
             try:
-                script = Script.model_validate(raw)
+                script = _with_known_tools(Script.model_validate(raw), len(tools))
                 problems = validate_script(script, tools, self.banned, fmt)
             except ValidationError as exc:
                 problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]

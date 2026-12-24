@@ -7,6 +7,7 @@ import json
 import math
 import re
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from reels_bot.interfaces import (
     RecordingResult,
     RemoteStatus,
     StockClip,
+    Stop,
     Word,
 )
 
@@ -188,7 +190,8 @@ class FakeRecorder:
         self.duration = duration
         self.calls: list[tuple[str, list[str]]] = []
 
-    def record(self, url: str, targets: list[str], out_dir: Path) -> RecordingResult:
+    def record(self, url: str, stops: list[Stop], out_dir: Path, intro_s: float) -> RecordingResult:
+        targets = [s.target for s in stops]
         self.calls.append((url, targets))
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / "recording.mp4"
@@ -296,7 +299,15 @@ class FakeRenderer:
     def __init__(self) -> None:
         self.renders: list[tuple[str, dict[str, Any]]] = []
 
-    def render(self, composition: str, props_path: Path, out_path: Path) -> None:
+    def render(
+        self,
+        composition: str,
+        props_path: Path,
+        out_path: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> None:
+        if on_progress:
+            on_progress(0.5, "rendering frame 450 of 900")
         self.renders.append((composition, json.loads(props_path.read_text(encoding="utf-8"))))
         out_path.write_bytes(b"final-mp4")
 

@@ -30,12 +30,27 @@ powershell -ExecutionPolicy Bypass -File scripts\install_tasks.ps1   # schedule 
 | `reels-bot doctor [--online]` | Checks Python, Node, FFmpeg, espeak-ng, Playwright, Remotion, config, keys and tokens; prints a fix for each problem |
 | `reels-bot auth youtube\|instagram\|facebook` | One-time sign-in; saves tokens to `data/tokens/` |
 | `reels-bot produce [--count N]` | Runs ideas through to the queue; also refreshes Meta tokens and sends the daily summary |
+| `reels-bot retry VIDEO_ID...` | Restarts failed, rejected or interrupted videos (same as Retry in Studio) |
+| `reels-bot make IDEA_ID... [--format F] [--voice V]` | Makes one video from ideas you choose (same as Make video in Studio) |
+| `reels-bot publish VIDEO_ID` | Posts one queued video now, whatever its slot |
 | `reels-bot publish-due` | Posts queued videos whose slot has passed |
 | `reels-bot run-once --publish-now [--sample MP4 --title T]` | Makes one video (or uses a sample) and posts it straight away |
 | `reels-bot collect-stats` | Pulls 48-hour and 7-day stats, scores posts, checks for a views drop, writes the weekly report |
 | `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
 | `reels-bot resume` | Lifts a kill-switch pause |
 | `reels-bot cleanup` | Deletes old work folders |
+
+## Controlling the process in Studio
+
+| Where | What you can do |
+| --- | --- |
+| Any video | Edit its script, rebuild it from any step, change its voice, remove it, or queue it despite a low score |
+| Queued video | Change its posting time, approve it, post it now |
+| Ideas Bank | Add your own tool, skip or restore ideas, make a video from a chosen idea, format and voice |
+| Running bar | Stop now, or stop after the current video |
+| Settings | Posting times, platforms, formats, voices, quality scores, idea filters and safety limits (saved to `config.yaml`) |
+
+Two settings make the bot wait for you: **Ask me before filming** (`review_scripts`) and **Ask me before posting** (`require_approval`). Both are off by default.
 
 ## Layout
 

@@ -24,6 +24,7 @@ from reels_bot.interfaces import (
     StockVideo,
     Transcriber,
 )
+from reels_bot.ops.progress import Progress
 
 
 @dataclass
@@ -44,6 +45,10 @@ class Services:
     stats_sources: dict[str, StatsSource] = field(default_factory=dict)
     now: Callable[[], datetime] = utcnow
     safety_checks: bool = True  # P3: score gate, duplicate check, fact check
+    progress: Progress = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.progress = Progress(self.repo)
 
 
 T = TypeVar("T")
