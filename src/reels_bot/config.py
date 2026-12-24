@@ -114,6 +114,7 @@ class AppConfig(_Strict):
     ideas: IdeasConfig
     affiliates: dict[str, str] = Field(default_factory=dict)
     link_in_bio_url: str = ""
+    channel_hashtags: list[str] = Field(default_factory=lambda: ["#AITools"])
     ai_label: AiLabelConfig = AiLabelConfig()
     platforms: PlatformsConfig = PlatformsConfig()
     quality: QualityConfig = QualityConfig()

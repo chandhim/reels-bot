@@ -13,10 +13,24 @@ param(
     [string]$StatsTime = "03:00",
     [string]$CleanupTime = "04:00",
     [int]$PublishEveryMinutes = 30,
+    [string]$LogPath = "",
     [switch]$Uninstall
 )
 
 $ErrorActionPreference = "Stop"
+if ($LogPath) {
+    # The dashboard starts this script elevated and shows this log afterwards.
+    New-Item -ItemType Directory -Force (Split-Path $LogPath) | Out-Null
+    Start-Transcript -Path $LogPath -Force | Out-Null
+}
+trap {
+    Write-Host "FAILED: $_" -ForegroundColor Red
+    if ($LogPath) {
+        Stop-Transcript | Out-Null
+        Read-Host "Press Enter to close"
+    }
+    exit 1
+}
 $TaskFolder = "\ReelsBot\"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Exe = Join-Path $Root ".venv\Scripts\reels-bot.exe"
@@ -29,6 +43,7 @@ function Remove-ReelsTasks {
 if ($Uninstall) {
     Remove-ReelsTasks
     Write-Host "Removed all tasks under $TaskFolder"
+    if ($LogPath) { Stop-Transcript | Out-Null }
     return
 }
 
@@ -89,3 +104,4 @@ Write-Host ""
 Write-Host "Done. Check them in Task Scheduler under 'ReelsBot', or run:"
 Write-Host "    Get-ScheduledTask -TaskPath '$TaskFolder' | Get-ScheduledTaskInfo"
 Write-Host "Also allow wake timers: Power Options > Change plan settings > Advanced > Sleep > Allow wake timers = Enable."
+if ($LogPath) { Stop-Transcript | Out-Null }

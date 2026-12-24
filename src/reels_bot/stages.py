@@ -18,9 +18,10 @@ from reels_bot.formats import FORMATS, choose_format
 from reels_bot.ideas.score import IdeaService, affiliate_for
 from reels_bot.interfaces import PageBlocked, PointTiming, Stop, Word
 from reels_bot.ops.killswitch import KillSwitch
-from reels_bot.ops.log import log_event
+from reels_bot.ops.log import QuotaExceeded, log_event
 from reels_bot.ops.scheduler import next_free_slot
 from reels_bot.publish.common import build_caption, with_utm
+from reels_bot.publish.hashtags import brands, final_hashtags
 from reels_bot.qa import checks
 from reels_bot.qa.duplicates import RECENT_POSTED, is_duplicate, pack, unpack
 from reels_bot.qa.factcheck import check_facts, split_sentences, unsupported
@@ -60,6 +61,7 @@ class Producer:
         self.killswitch = killswitch
         self.posts_per_day = posts_per_day
         self.progress = services.progress
+        self.out_of_quota = False  # a daily free limit ran out, so later calls would fail too
         self.writer = ScriptWriter(services.llm, self.cfg.gemini.text_model, self.cfg.quality.banned_words)
         self.stages: dict[str, Callable[[Video], VideoState]] = {
             VideoState.IDEA_SELECTED.value: self._script,
@@ -81,6 +83,8 @@ class Producer:
             self.progress.stage(video)
             try:
                 next_state = stage(video)
+            except QuotaExceeded as exc:
+                video = self._park(video, exc)
             except Reject as exc:
                 log_event("video_rejected", logging.WARNING, video_id=video.id, state=video.state, reason=str(exc))
                 video = self.repo.transition(
@@ -96,6 +100,21 @@ class Producer:
                     break
         self.progress.video_done(video)
         return video
+
+    def halted(self) -> bool:
+        """No more videos in this run: someone asked to stop, or a daily limit is used up."""
+        return self.out_of_quota or stop_requested(self.repo)
+
+    def _out_of_quota(self, exc: Exception) -> None:
+        self.out_of_quota = True
+        log_event("run_stopped_quota", logging.WARNING, error=str(exc)[:300])
+        self.progress.note("A daily free limit is used up. The next run carries on from here.")
+
+    def _park(self, video: Video, exc: Exception) -> Video:
+        """Not the video's fault: keep its place without spending one of its attempts."""
+        self._out_of_quota(exc)
+        error = f"{type(exc).__name__}: {exc}"[:1000]
+        return self.repo.transition(video.id, VideoState.FAILED, error[:500], last_error=error)
 
     def _fail(self, video: Video, exc: Exception) -> Video:
         attempts = video.attempts + 1
@@ -116,7 +135,7 @@ class Producer:
         """Retry failed videos from their last finished state and continue interrupted ones."""
         out: list[Video] = []
         for video in self.repo.videos_in([VideoState.FAILED]):
-            if stop_requested(self.repo):
+            if self.halted():
                 return out
             self.repo.transition(video.id, resume_state(self.repo, video), "retry")
             out.append(self.advance(video.id))
@@ -125,7 +144,7 @@ class Producer:
         for video in self.repo.videos_in(in_progress):
             if video.id in held:
                 continue
-            if stop_requested(self.repo):
+            if self.halted():
                 return out
             out.append(self.advance(video.id))
         return out
@@ -157,9 +176,10 @@ class Producer:
         return need
 
     def produce(self, count: int | None = None) -> list[Video]:
+        self.out_of_quota = False
         results = self.resume_unfinished()
         need = self.target_new(count)
-        if need <= 0 or stop_requested(self.repo):
+        if need <= 0 or self.halted():
             return results
         ideas = IdeaService(self.repo, self.cfg, self.s.llm, self.s.pages, learn.category_bonus(self.repo))
         fresh = self.repo.ideas_with_status("new")
@@ -168,10 +188,14 @@ class Producer:
             ideas.store(ideas.collect(self.s.sources))
             fresh = self.repo.ideas_with_status("new")
         self.progress.note(f"Scoring {len(fresh)} ideas")
-        ranked = [r.idea_id for r in ideas.rank(fresh)]
+        try:
+            ranked = [r.idea_id for r in ideas.rank(fresh)]
+        except QuotaExceeded as exc:
+            self._out_of_quota(exc)
+            return results
         made = 0
         tries = 0
-        while made < need and ranked and tries < need * IDEAS_PER_SLOT and not stop_requested(self.repo):
+        while made < need and ranked and tries < need * IDEAS_PER_SLOT and not self.halted():
             tries += 1
             video = self._create_video(ranked)
             video = self.advance(video.id)
@@ -245,13 +269,19 @@ class Producer:
             links.append(with_utm(self.cfg.link_in_bio_url, video.id))
         return links
 
+    def brands_of(self, video: Video) -> list[str]:
+        return brands(self.tools_of(video))
+
+    def hashtags_for(self, video: Video) -> list[str]:
+        return final_hashtags(self.script_of(video).hashtags, self.brands_of(video), self.cfg.channel_hashtags)
+
     def caption_for(self, video: Video) -> str:
         script = self.script_of(video)
         metas = [json.loads(a.meta_json) for a in self.repo.assets(video.id, "broll")]
         credits = [(str(m.get("creator", "")), str(m.get("source", "pexels"))) for m in metas]
         return build_caption(
             script.caption,
-            script.hashtags,
+            self.hashtags_for(video),
             self.links_for(video),
             self.has_affiliate(video),
             [c for c in credits if c[0]],

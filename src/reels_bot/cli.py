@@ -330,6 +330,20 @@ def resume() -> None:
     typer.echo("Publishing resumed." if lifted else "Publishing was not paused.")
 
 
+@app.command("import-history")
+def import_history_cmd(folder: Path = typer.Argument(..., help="Folder of the other reels-bot copy.")) -> None:
+    """Copy posted videos from another copy of reels-bot, so their tools are not covered again."""
+    from reels_bot.ops.history_import import import_history
+
+    settings = _settings()
+    try:
+        added = import_history(Repo.open(settings.paths.db), folder / "data" / "reels.db")
+    except ValueError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED)
+        raise typer.Exit(2) from exc
+    typer.echo(f"Imported {len(added)} posted video(s).")
+
+
 @app.command()
 def cleanup() -> None:
     """Delete work folders 7 days after posting."""

@@ -188,7 +188,8 @@ def _diagnose_error(error: str) -> Diagnosis:
         return Diagnosis(
             "Daily free limit reached",
             error,
-            "Wait until the limit resets (00:00 UTC for reels-bot's own limit), then retry.",
+            "The next run after the limit resets carries on with this video. Google resets its limits at midnight "
+            "Pacific time; the bot's own limit resets at 00:00 UTC.",
             "wait",
             "Retry video",
         )

@@ -313,7 +313,8 @@ class Repo:
 
     def latest_publish_attempts(self, limit: int) -> list[Post]:
         with self.session() as s:
-            stmt = select(Post).where(Post.status.in_(["posted", "failed"])).order_by(Post.id.desc()).limit(limit)
+            attempts = select(Post).where(Post.status.in_(["posted", "failed"]), Post.platform != "tiktok")
+            stmt = attempts.order_by(Post.id.desc()).limit(limit)  # TikTok uploads are done by hand
             return list(s.scalars(stmt))
 
     def posts_in_window(self, platform: str, since: datetime) -> int:

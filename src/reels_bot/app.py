@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from reels_bot.control import APPROVED_KEY, ControlError, VideoControl, request_stop, set_mark, stop_requested
+from reels_bot.control import APPROVED_KEY, ControlError, VideoControl, request_stop, set_mark
 from reels_bot.db.models import Video, VideoState
 from reels_bot.interfaces import PublishError, PublishRequest
 from reels_bot.ops.killswitch import KillSwitch
@@ -64,7 +64,7 @@ class App:
         done: list[Video] = []
         with self._run("Retrying " + ", ".join(f"#{i}" for i in video_ids)):
             for video_id in video_ids:
-                if stop_requested(self.repo):
+                if self.producer.halted():
                     break
                 try:
                     done.append(self.producer.retry(video_id))
@@ -197,7 +197,7 @@ class App:
         lines = [
             "reels-bot daily summary",
             f"Posts in the last 24h: {len(posts)}",
-            *[f"  {p.platform}: {p.url}" for p in posts],
+            *[f"  {p.platform}: {p.url or 'uploaded by hand'}" for p in posts],
             f"Rejected videos: {len(rejects)}",
             *[f"  #{v.id}: {(v.reject_reason or '')[:120]}" for v in rejects],
             f"Queue: {self.producer.queued_count()} video(s)",

@@ -8,7 +8,7 @@ const FORMAT_LABELS = {
   three_tools: "3 tools",
   tool_vs_tool: "Tool vs tool",
 };
-const CHOICE_LABELS = { ...FORMAT_LABELS, hackernews: "Hacker News", producthunt: "Product Hunt", github: "GitHub" };
+const CHOICE_LABELS = { ...FORMAT_LABELS, hackernews: "Hacker News", producthunt: "Product Hunt", github: "GitHub", none: "Nowhere", telegram: "Telegram", email: "Email" };
 
 function voiceLabel(id) {
   const name = id.slice(3);
@@ -324,6 +324,10 @@ function settingInput(s) {
   const help = s.help ? `<div class="faint">${esc(s.help)}</div>` : "";
   if (s.kind === "bool") {
     return `<label class="ctl-check"><input type="checkbox" ${attrs} ${value ? "checked" : ""} /><span>${esc(s.label)}${help}</span></label>`;
+  }
+  if (s.kind === "choice") {
+    return `<div class="ctl-line"><label for="${id}">${esc(s.label)}</label>
+      <select class="select" ${attrs}>${s.options.map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(choiceLabel(s, o))}</option>`).join("")}</select>${help}</div>`;
   }
   if (s.kind === "choices") {
     return `<fieldset class="ctl-choices"><legend>${esc(s.label)}</legend>${help}

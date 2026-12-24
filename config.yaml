@@ -28,6 +28,7 @@ ideas:
 
 affiliates: {}               # domain -> affiliate URL, e.g. example-tool.com: "https://example-tool.com/?ref=CODE"
 link_in_bio_url: ""
+channel_hashtags: ["#AITools"]  # on every video, after the tool and topic tags
 
 ai_label:
   # FR-PUB-YT-2 / NFR-7: the voice is synthetic, so the platform AI label is set.
