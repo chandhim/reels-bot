@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
 from reels_bot.control import APPROVED_KEY, marked
-from reels_bot.db.models import Video, VideoState
+from reels_bot.db.models import Post, Video, VideoState
 from reels_bot.http import MAX_RETRIES, backoff_delay
-from reels_bot.interfaces import Publisher, PublishError, PublishRequest, PublishResult
+from reels_bot.interfaces import Publisher, PublishError, PublishRequest, PublishResult, ThumbnailPublisher
 from reels_bot.ops.killswitch import KillSwitch
 from reels_bot.ops.log import log_event
 from reels_bot.ops.scheduler import next_free_slot
@@ -21,6 +22,8 @@ from reels_bot.stages import Producer
 RETRY_KINDS = {"temporary", "quota"}
 MAX_PLATFORM_ATTEMPTS = 3
 VERIFY_WINDOW_H = 48
+PROCESSING_POLLS = 12  # wait up to 3 minutes for a new upload to be processed
+PROCESSING_POLL_S = 15.0
 
 
 class PublishService:
@@ -52,7 +55,32 @@ class PublishService:
             tags=list(dict.fromkeys(tags + self.producer.brands_of(video))),
             ai_label=self.cfg.ai_label.synthetic_voice_counts_as_ai,
             link=links[0] if links else "",
+            thumbnail=self._thumbnail(video.id),
         )
+
+    def _thumbnail(self, video_id: int) -> Path | None:
+        assets = self.repo.assets(video_id, "thumbnail")
+        path = Path(assets[-1].path) if assets else None
+        return path if path is not None and path.is_file() else None
+
+    def _processed(self, post: Post, publisher: Publisher) -> None:
+        """The upload is live: give it its cover and note it. Left unnoted after a passing problem, to try again."""
+        if self._set_thumbnail(post, publisher):
+            self.repo.update_post(post.id, verified=True)
+
+    def _set_thumbnail(self, post: Post, publisher: Publisher) -> bool:
+        """False when a later try may work. The post is already out, so nothing here may raise."""
+        path = self._thumbnail(post.video_id)
+        if path is None or not post.remote_id or not isinstance(publisher, ThumbnailPublisher):
+            return True
+        try:
+            publisher.set_thumbnail(post.remote_id, path)
+        except Exception as exc:
+            kind = exc.kind if isinstance(exc, PublishError) else "temporary"
+            log_event("thumbnail_refused", logging.WARNING, video_id=post.video_id, kind=kind, error=str(exc)[:300])
+            return kind not in RETRY_KINDS
+        log_event("thumbnail_set", video_id=post.video_id, platform=post.platform)
+        return True
 
     # ------------------------------------------------------------ status checks
     def verify_recent(self) -> None:
@@ -66,11 +94,11 @@ class PublishService:
                 continue
             try:
                 status = publisher.status(post.remote_id)
-            except PublishError as exc:
-                log_event("status_check_failed", post_id=post.id, kind=exc.kind)
+            except Exception as exc:  # checked again on the next run; must not hold up what is due now
+                log_event("status_check_failed", post_id=post.id, error=str(exc)[:300])
                 continue
             if status.state == "ok":
-                self.repo.update_post(post.id, verified=True)
+                self._processed(post, publisher)
             elif status.state in {"rejected", "failed"}:
                 self.repo.update_post(post.id, verified=True, error=f"{status.state}: {status.reason}")
                 self.killswitch.pause("policy", f"{post.platform} {status.state} the upload: {status.reason}")
@@ -131,8 +159,13 @@ class PublishService:
     def _check_status(self, platform: str, publisher: Publisher, remote_id: str) -> None:
         try:
             status = publisher.status(remote_id)
-        except PublishError as exc:
-            log_event("status_check_failed", platform=platform, kind=exc.kind)
+            for _ in range(PROCESSING_POLLS):
+                if status.state != "processing":
+                    break
+                self.sleep(PROCESSING_POLL_S)
+                status = publisher.status(remote_id)
+        except Exception as exc:  # the upload succeeded; verify_recent checks it again
+            log_event("status_check_failed", platform=platform, error=str(exc)[:300])
             return
         post = next((p for p in self.repo.recent_posts(20, platform=platform) if p.remote_id == remote_id), None)
         if status.state in {"rejected", "failed"}:
@@ -140,7 +173,7 @@ class PublishService:
                 self.repo.update_post(post.id, verified=True, error=f"{status.state}: {status.reason}")
             self.killswitch.pause("policy", f"{platform} {status.state} the upload: {status.reason}")
         elif status.state == "ok" and post:
-            self.repo.update_post(post.id, verified=True)
+            self._processed(post, publisher)
 
     def publish_video(self, video: Video) -> dict[str, str]:
         results: dict[str, str] = {}

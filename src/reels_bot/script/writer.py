@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from reels_bot.formats import FORMATS
-from reels_bot.interfaces import LLM
+from reels_bot.interfaces import LLM, ToolTrial
 from reels_bot.ops.log import log_event
 from reels_bot.script import prompts
 
 MAX_PAGE_CHARS = 8000
 MIN_WORDS = 75
-MAX_WORDS = 110
+MIN_TOOL_WORDS = 16  # spoken while the input is typed and the result shown
+MAX_WORDS = 130
+MAX_THUMBNAIL_WORDS = 6
+MAX_CLOSING_SHARE = 0.4  # the rest of the video shows the product; QA needs at least half
 MAX_RETRIES = 2  # FR-SCR-5: first try + 2 retries
 
 
@@ -26,6 +29,7 @@ class ScriptPoint(BaseModel):
     narration: str = Field(min_length=1)
     scroll_target: str = Field(min_length=2)
     tool_index: int = Field(default=0, ge=0, le=2)
+    uses_tool: bool = False  # shows the product's tool being used, instead of a section of its homepage
 
     @field_validator("on_screen_text")
     @classmethod
@@ -33,6 +37,26 @@ class ScriptPoint(BaseModel):
         if word_count(value) > 6:
             raise ValueError("on_screen_text must be at most 6 words")
         return value.strip()
+
+
+class Product(BaseModel):
+    """What the video introduces at the end: the product's real name and what it is."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=40)
+    summary: str = Field(min_length=3, max_length=120)
+
+    @field_validator("summary")
+    @classmethod
+    def _short(cls, value: str) -> str:
+        if word_count(value) > 14:
+            raise ValueError("summary must be at most 14 words")
+        return value.strip().rstrip(".")
+
+    def spoken(self) -> str:
+        joiner = "," if self.summary.lower().startswith(("a ", "an ", "the ")) else ":"
+        return f"{self.name}{joiner} {self.summary}."
 
 
 class Script(BaseModel):
@@ -46,6 +70,15 @@ class Script(BaseModel):
     hashtags: list[str] = Field(min_length=3, max_length=5)
     broll_queries: list[str] = Field(min_length=2, max_length=2)
     format: str
+    products: list[Product] = Field(default_factory=list, max_length=3)  # empty in scripts saved before it existed
+    thumbnail_text: str = ""
+
+    @field_validator("thumbnail_text")
+    @classmethod
+    def _thumbnail_words(cls, value: str) -> str:
+        if word_count(value) > MAX_THUMBNAIL_WORDS:
+            raise ValueError(f"thumbnail_text must be at most {MAX_THUMBNAIL_WORDS} words")
+        return value.strip()
 
     @field_validator("hook")
     @classmethod
@@ -67,8 +100,18 @@ class Script(BaseModel):
         return value
 
     def segments(self) -> list[str]:
-        """Narration segments in order: hook, 3 points, CTA (FR-VOI-1)."""
-        return [self.hook, *(p.narration for p in self.points), self.cta]
+        """Narration segments in order: hook, 3 points, introduction with CTA (FR-VOI-1)."""
+        closing = " ".join(part for part in (self.introduction(), self.cta) if part)
+        return [self.hook, *(p.narration for p in self.points), closing]
+
+    def introduction(self) -> str:
+        """Names and describes each product, for the closing card."""
+        leads = ("This is",) if len(self.products) == 1 else ("First,", "Then", "And")
+        return " ".join(f"{lead} {p.spoken()}" for lead, p in zip(leads, self.products, strict=False))
+
+    def claims(self) -> list[str]:
+        """The spoken parts that say something about a product, for the fact check."""
+        return [part for part in (self.hook, *(p.narration for p in self.points), self.introduction()) if part]
 
     def narration_text(self) -> str:
         return " ".join(self.segments())
@@ -94,6 +137,7 @@ SCRIPT_JSON_SCHEMA: dict[str, Any] = {
                     "narration": {"type": "string"},
                     "scroll_target": {"type": "string"},
                     "tool_index": {"type": "integer"},
+                    "uses_tool": {"type": "boolean"},
                 },
                 "required": ["on_screen_text", "narration", "scroll_target", "tool_index"],
             },
@@ -103,8 +147,22 @@ SCRIPT_JSON_SCHEMA: dict[str, Any] = {
         "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 5},
         "broll_queries": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2},
         "format": {"type": "string"},
+        "products": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "summary": {"type": "string"}},
+                "required": ["name", "summary"],
+            },
+        },
+        "thumbnail_text": {"type": "string"},
     },
-    "required": ["title", "hook", "points", "cta", "caption", "hashtags", "broll_queries", "format"],
+    "required": [
+        *("title", "hook", "points", "cta", "caption", "hashtags", "broll_queries", "format"),
+        *("products", "thumbnail_text"),
+    ],
 }
 
 
@@ -128,6 +186,11 @@ class ToolPage:
     url: str
     domain: str
     page_text: str
+    trial: ToolTrial | None = None
+
+    def facts(self) -> str:
+        """Everything a script may claim."""
+        return f"{self.trial.facts()}\n\n{self.page_text}" if self.trial else self.page_text
 
 
 class ScriptRejected(RuntimeError):
@@ -139,6 +202,13 @@ def _with_known_tools(script: Script, tool_count: int) -> Script:
     if tool_count != 1:
         return script
     return script.model_copy(update={"points": [p.model_copy(update={"tool_index": 0}) for p in script.points]})
+
+
+def _without_false_use(script: Script, tools: list[ToolPage]) -> Script:
+    """Only a tool that was really tried can be shown in use."""
+    if any(t.trial for t in tools):
+        return script
+    return script.model_copy(update={"points": [p.model_copy(update={"uses_tool": False}) for p in script.points]})
 
 
 def validate_script(script: Script, tools: list[ToolPage], banned: list[str], fmt: str) -> list[str]:
@@ -155,16 +225,48 @@ def validate_script(script: Script, tools: list[ToolPage], banned: list[str], fm
             continue
         if normalise(point.scroll_target) not in normalise(tools[point.tool_index].page_text):
             problems.append(f"point {i + 1} scroll_target is not copied exactly from the page: {point.scroll_target!r}")
+    if any(t.trial for t in tools) and sum(p.uses_tool for p in script.points) != 1:
+        problems.append("uses_tool must be true for exactly 1 point, the one about trying the tool")
+    if any(p.uses_tool and word_count(p.narration) < MIN_TOOL_WORDS for p in script.points):
+        problems.append(f"the narration of the uses_tool point needs at least {MIN_TOOL_WORDS} words")
     places = [(p.tool_index, normalise(p.scroll_target)) for p in script.points]
     if len(set(places)) < len(places):
         problems.append("each point needs its own scroll_target, from a different section of the page")
     all_text = " ".join(
-        [script.title, script.caption, script.narration_text(), *(p.on_screen_text for p in script.points)]
+        [
+            *(script.title, script.caption, script.narration_text(), script.thumbnail_text),
+            *(p.on_screen_text for p in script.points),
+        ]
     )
     hits = find_banned(all_text, banned)
     if hits:
         problems.append(f"banned words used: {', '.join(hits)}")
     return problems
+
+
+def _letters(text: str) -> str:
+    return re.sub(r"[\W_]", "", text.lower())
+
+
+def product_problems(script: Script, tools: list[ToolPage]) -> list[str]:
+    """The introduction must name every tool, by a name its own page or address uses."""
+    if len(script.products) != len(tools):
+        return [f"products must have exactly {len(tools)} entries, one per tool, in tool order"]
+    problems = []
+    closing = word_count(script.segments()[-1])
+    if closing > MAX_CLOSING_SHARE * word_count(script.narration_text()):
+        problems.append(f"the product introductions and cta are {closing} words, too long; shorten each summary")
+    for product, tool in zip(script.products, tools, strict=True):
+        name = _letters(product.name)
+        if not name or name not in _letters(f"{tool.page_text} {tool.domain}"):
+            problems.append(f"product name {product.name!r} is not on the page; use the name the page itself uses")
+    return problems
+
+
+def _without_long_cover(raw: dict[str, Any]) -> dict[str, Any]:
+    """Cover words that are too long are left out (the hook is used), not worth another script."""
+    text = raw.get("thumbnail_text")
+    return {**raw, "thumbnail_text": ""} if not isinstance(text, str) or word_count(text) > MAX_THUMBNAIL_WORDS else raw
 
 
 def page_text_for_prompt(tools: list[ToolPage]) -> str:
@@ -173,6 +275,21 @@ def page_text_for_prompt(tools: list[ToolPage]) -> str:
     share = MAX_PAGE_CHARS // len(tools)
     return "\n\n".join(
         f"=== TOOL {i} (tool_index {i}): {t.name} - {t.url} ===\n{t.page_text[:share]}" for i, t in enumerate(tools)
+    )
+
+
+def _tool_use(tools: list[ToolPage]) -> str:
+    trial = next((t.trial for t in tools if t.trial), None)
+    if trial is None:
+        return 'Set "uses_tool" to false for every point.'
+    return (
+        "We tried the product's own tool, and viewers will see it being used. These facts count as PAGE TEXT too:\n"
+        f'"""\n{trial.facts()}\n"""\n'
+        'Set "uses_tool" to true for exactly 1 point and make it about this: say what is entered, then the most '
+        "interesting result, with its number exactly as shown, and what it tells the viewer. Pick the point where it "
+        "fits best, preferably the first. Its scroll_target must still be a phrase from the homepage's PAGE TEXT. "
+        f"Its narration needs at least {MIN_TOOL_WORDS} words. "
+        "The hook may promise this result. The other two points are about sections of the homepage."
     )
 
 
@@ -218,6 +335,7 @@ class ScriptWriter:
             caption_extra="",
             examples=examples_block,
             feedback=feedback_block,
+            tool_use=_tool_use(tools),
         )
 
     def write(
@@ -232,6 +350,8 @@ class ScriptWriter:
         """FR-SCR-2..5: call the LLM with structured output; retry up to 2 times; then raise ScriptRejected."""
         problems: list[str] = []
         for attempt in range(MAX_RETRIES + 1):
+            if attempt == MAX_RETRIES and any("uses_tool" in p for p in problems):
+                tools = [replace(t, trial=None) for t in tools]  # a video without the tool beats none
             prompt = self.build_prompt(
                 tools,
                 fmt,
@@ -242,8 +362,9 @@ class ScriptWriter:
             )
             raw = self.llm.generate_json(self.model, prompt, SCRIPT_JSON_SCHEMA)
             try:
-                script = _with_known_tools(Script.model_validate(raw), len(tools))
-                problems = validate_script(script, tools, self.banned, fmt)
+                script = _with_known_tools(Script.model_validate(_without_long_cover(raw)), len(tools))
+                script = _without_false_use(script, tools)
+                problems = validate_script(script, tools, self.banned, fmt) + product_problems(script, tools)
             except ValidationError as exc:
                 problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
             if not problems:

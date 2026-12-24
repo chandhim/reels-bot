@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from reels_bot.domains import site_label
+from reels_bot.script.writer import Script
+
 MAX_HASHTAGS = 5  # a few relevant tags; YouTube shows the first three above the title
 
 
@@ -14,18 +17,6 @@ def _tag_body(text: str) -> str:
 
 SHORT_NAME_WORDS = 3
 SHORT_NAME_CHARS = 24
-_HOSTING_SUFFIXES = {"github.io", "vercel.app", "netlify.app", "pages.dev", "herokuapp.com", "web.app"}
-_SECOND_LEVEL = {"co", "com", "org", "net", "ac", "gov"}
-
-
-def _domain_label(domain: str) -> str:
-    """The brand part of a domain: kyde.com -> kyde, app.example.co.uk -> example, cool.github.io -> cool."""
-    parts = [p for p in domain.lower().split(".") if p and p != "www"]
-    if len(parts) < 2:
-        return parts[0] if parts else ""
-    if len(parts) >= 3 and (".".join(parts[-2:]) in _HOSTING_SUFFIXES or parts[-2] in _SECOND_LEVEL):
-        return parts[-3]
-    return parts[-2]
 
 
 def brand_name(name: str, domain: str) -> str:
@@ -33,7 +24,7 @@ def brand_name(name: str, domain: str) -> str:
     name = name.strip()
     if name and len(name.split()) <= SHORT_NAME_WORDS and len(name) <= SHORT_NAME_CHARS:
         return name
-    label = _domain_label(domain)
+    label = site_label(domain)
     for word in "".join(ch if ch.isalnum() else " " for ch in name).split():
         if word.lower() == label:
             return word  # the headline spells the brand: keep its capitals
@@ -63,6 +54,13 @@ def final_hashtags(script_tags: list[str], tool_names: list[str], channel_tags: 
             topics.append(f"#{body}")
     room = max(0, MAX_HASHTAGS - len(tools) - len(channel))
     return tools + topics[:room] + channel
+
+
+def with_products(tools: list[dict[str, Any]], script: Script) -> list[dict[str, Any]]:
+    """The tools under their real product names; an idea's own name is often a news headline."""
+    if len(script.products) != len(tools):
+        return tools
+    return [{**t, "name": p.name, "summary": p.summary} for t, p in zip(tools, script.products, strict=True)]
 
 
 def brands(tools: list[dict[str, Any]]) -> list[str]:

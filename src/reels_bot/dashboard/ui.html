@@ -1729,13 +1729,13 @@
         ? `<a href="${esc(d.idea.url)}" target="_blank" rel="noreferrer">${esc(d.idea.domain)} ↗</a> · ${esc(d.format)} · Voice: <span class="mono">${esc(d.voice || "none")}</span>`
         : esc(d.format);
 
-      const playable = (d.assets || []).filter((a) => a.media_url && ["render", "recording", "voice", "broll"].includes(a.kind));
+      const playable = (d.assets || []).filter((a) => a.media_url && ["render", "thumbnail", "recording", "voice", "music", "broll"].includes(a.kind));
       const defaultAsset = playable.find((a) => a.kind === "render") || playable.find((a) => a.kind === "recording") || playable[0] || null;
       const activeAsset = playable.find((a) => a.id === state.drawerAssetId) || defaultAsset;
 
       let mediaHtml = "";
       if (activeAsset) {
-        const isAudio = activeAsset.kind === "voice" || activeAsset.filename.endsWith(".wav") || activeAsset.filename.endsWith(".mp3");
+        const isAudio = ["voice", "music"].includes(activeAsset.kind) || activeAsset.filename.endsWith(".wav") || activeAsset.filename.endsWith(".mp3");
         mediaHtml = `
           <div class="media-stage">
             <div style="display:flex;gap:6px;flex-wrap:wrap;width:100%;justify-content:space-between;align-items:center;">
@@ -1750,7 +1750,9 @@
             </div>
             ${isAudio
               ? `<audio controls preload="metadata" src="${esc(activeAsset.media_url)}"></audio>`
-              : `<video controls preload="metadata" src="${esc(activeAsset.media_url)}"></video>`}
+              : activeAsset.kind === "thumbnail"
+                ? `<img src="${esc(activeAsset.media_url)}" alt="Thumbnail of this video" style="max-width:100%;max-height:70vh;">`
+                : `<video controls preload="metadata" src="${esc(activeAsset.media_url)}"></video>`}
           </div>`;
       }
 
@@ -1824,6 +1826,7 @@
                 <div>${esc(typeof b === "string" ? b : b.text || b.narration || b.line || JSON.stringify(b))}</div>
               </div>
             `).join("") : ""}
+            ${(sc.products || []).map((p) => `<div class="script-card"><div class="faint" style="font-size:11px;text-transform:uppercase;">Introduced at the end</div><div style="margin-top:2px;"><strong>${esc(p.name)}</strong>: ${esc(p.summary)}</div></div>`).join("")}
             ${sc.cta ? `<div class="script-card"><div class="faint" style="font-size:11px;text-transform:uppercase;">Call to Action</div><div style="margin-top:2px;">${esc(sc.cta)}</div></div>` : ""}
             ${Array.isArray(sc.hashtags) && sc.hashtags.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${sc.hashtags.map((h) => `<span class="status-chip chip-muted mono">${esc(h)}</span>`).join("")}</div>` : ""}
           `;

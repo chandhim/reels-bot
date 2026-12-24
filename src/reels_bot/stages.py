@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 from collections.abc import Callable
 from dataclasses import asdict
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
@@ -16,19 +16,30 @@ from reels_bot.control import HELD_KEY, OWN_SCRIPT_KEY, check_make, marked, set_
 from reels_bot.db.models import PIPELINE_ORDER, Video, VideoState
 from reels_bot.formats import FORMATS, choose_format
 from reels_bot.ideas.score import IdeaService, affiliate_for
-from reels_bot.interfaces import PageBlocked, PointTiming, Stop, Word
+from reels_bot.interfaces import (
+    Action,
+    Focus,
+    PageBlocked,
+    PageSnapshot,
+    PointTiming,
+    Stop,
+    ToolNotShown,
+    ToolTrial,
+    Word,
+)
 from reels_bot.ops.killswitch import KillSwitch
 from reels_bot.ops.log import QuotaExceeded, log_event
 from reels_bot.ops.scheduler import next_free_slot
 from reels_bot.publish.common import build_caption, with_utm
-from reels_bot.publish.hashtags import brands, final_hashtags
+from reels_bot.publish.hashtags import brands, final_hashtags, with_products
 from reels_bot.qa import checks
 from reels_bot.qa.duplicates import RECENT_POSTED, is_duplicate, pack, unpack
-from reels_bot.qa.factcheck import check_facts, split_sentences, unsupported
+from reels_bot.qa.factcheck import FactResult, check_facts, split_sentences, unsupported
 from reels_bot.qa.gate import FRAME_COUNT, judge
 from reels_bot.record.detect import blocked_reason
+from reels_bot.record.links import find_help_links
 from reels_bot.recovery import FAILED_3_TIMES, MAX_ATTEMPTS, reset_for_retry, resume_state
-from reels_bot.render.remotion import build_props, composition_for, pick_music, write_props
+from reels_bot.render.remotion import MUSIC_LUFS, THUMBNAIL, build_props, composition_for, pick_music, write_props
 from reels_bot.render.timeline import RecordingInfo, build_timeline
 from reels_bot.script.writer import Script, ScriptRejected, ScriptWriter, ToolPage
 from reels_bot.services import Services
@@ -40,6 +51,8 @@ BROLL_MAX_S = 6.0
 CAPTIONS_SHARE = 0.1  # part of the render stage spent timing captions
 WORDS_PER_S = 2.7  # the voices speak 2.8 to 3.1 words a second
 FILM_MARGIN_S = 0.8
+MIN_TOOL_S = 7.0  # to type into a tool and read its result
+HELP_LINK_TRIES = 2  # documentation links opened to find one that works
 IDEAS_PER_SLOT = 4  # ideas tried per needed video before giving up for the day
 
 
@@ -50,6 +63,11 @@ class Reject(Exception):
 def narration_seconds(text: str) -> float:
     """How long to film for a sentence, a little on the long side: the voice is made after the recording."""
     return round(len(text.split()) / WORDS_PER_S + FILM_MARGIN_S, 2)
+
+
+def _trial_of(tool: dict[str, Any]) -> ToolTrial | None:
+    """The tool that was tried for this product; videos made before this was added have none."""
+    return ToolTrial(**tool["trial"]) if tool.get("trial") else None
 
 
 class Producer:
@@ -260,6 +278,20 @@ class Producer:
     def has_affiliate(self, video: Video) -> bool:
         return any(affiliate_for(t["domain"], self.cfg.affiliates) for t in self.tools_of(video))
 
+    def named_tools(self, video: Video) -> list[dict[str, Any]]:
+        return with_products(self.tools_of(video), self.script_of(video))
+
+    def link_lines_for(self, video: Video) -> list[str]:
+        """Links for the description, each with the product it belongs to: "Kyde: https://..."."""
+        lines = []
+        for tool, link in zip(self.named_tools(video), self.links_for(video), strict=False):
+            lines.append(f"{tool['name']}: {link}")
+            if extra := tool.get("help_link"):
+                lines.append(f"{tool['name']} {extra['label']}: {extra['url']}")
+        if self.cfg.link_in_bio_url:
+            lines.append(with_utm(self.cfg.link_in_bio_url, video.id))
+        return lines
+
     def links_for(self, video: Video) -> list[str]:
         links = []
         for tool in self.tools_of(video):
@@ -270,7 +302,7 @@ class Producer:
         return links
 
     def brands_of(self, video: Video) -> list[str]:
-        return brands(self.tools_of(video))
+        return brands(self.named_tools(video))
 
     def hashtags_for(self, video: Video) -> list[str]:
         return final_hashtags(self.script_of(video).hashtags, self.brands_of(video), self.cfg.channel_hashtags)
@@ -282,7 +314,7 @@ class Producer:
         return build_caption(
             script.caption,
             self.hashtags_for(video),
-            self.links_for(video),
+            self.link_lines_for(video),
             self.has_affiliate(video),
             [c for c in credits if c[0]],
         )
@@ -298,8 +330,35 @@ class Producer:
             if reason:
                 raise Reject(f"{tool['domain']}: {reason}")
             tool["page_text"] = snapshot.text
+            tool["help_link"] = self._help_link(snapshot)
+            tool["trial"] = self._tool_trial(snapshot) if len(tools) == 1 else None
         self.repo.update_video(video.id, tools_json=json.dumps(tools))
-        return [ToolPage(t["idea_id"], t["name"], t["url"], t["domain"], t["page_text"]) for t in tools]
+        return [ToolPage(t["idea_id"], t["name"], t["url"], t["domain"], t["page_text"], _trial_of(t)) for t in tools]
+
+    def _tool_trial(self, page: PageSnapshot) -> dict[str, Any] | None:
+        """A tool to use on camera is a bonus: without one, the homepage is filmed."""
+        if self.s.tools is None:
+            return None
+        self.progress.step(0.3, "Looking for a tool to try")
+        try:
+            trial = self.s.tools.find(page)
+        except Exception as exc:
+            log_event("tool_search_failed", logging.WARNING, url=page.url, error=str(exc)[:300])
+            return None
+        return asdict(trial) if trial else None
+
+    def _help_link(self, page: PageSnapshot) -> dict[str, str] | None:
+        """The product's documentation, or else its source code, if the link really opens."""
+        for link in find_help_links(page)[:HELP_LINK_TRIES]:
+            try:
+                target = self.s.pages.load(link.url)
+            except Exception as exc:
+                log_event("help_link_failed", url=link.url, error=str(exc)[:200])
+                continue
+            opened = HTTPStatus.OK <= target.status < HTTPStatus.BAD_REQUEST
+            if opened and blocked_reason(target) is None:
+                return {"label": link.label, "url": link.url}
+        return None
 
     def _write_script(self, video: Video, feedback: str | None) -> Script:
         pages = self._load_pages(video)
@@ -311,7 +370,7 @@ class Producer:
                 script = self._fact_check(pages, video, script, examples, has_aff, feedback)
         except ScriptRejected as exc:
             raise Reject(str(exc)) from exc
-        page_text = "\n\n".join(p.page_text for p in pages)
+        page_text = "\n\n".join(p.facts() for p in pages)
         fields: dict[str, Any] = {
             "script_json": script.model_dump_json(),
             "page_text": page_text,
@@ -340,9 +399,8 @@ class Producer:
         feedback: str | None,
     ) -> Script:
         """FR-FACT-1/2: one rewrite without unsupported sentences, then reject."""
-        page_text = "\n\n".join(p.page_text for p in pages)
-        model = self.cfg.gemini.text_model
-        bad = unsupported(check_facts(self.s.llm, model, page_text, split_sentences(" ".join(script.segments()[:-1]))))
+        page_text = "\n\n".join(p.facts() for p in pages)
+        script, bad = self._unsupported(script, page_text)
         if not bad:
             return script
         note = "Remove these claims, they are not on the page:\n" + "\n".join(f"- {b.sentence}" for b in bad)
@@ -353,10 +411,19 @@ class Producer:
             has_affiliate=has_aff,
             feedback="\n".join(x for x in (feedback, note) if x),
         )
-        bad = unsupported(check_facts(self.s.llm, model, page_text, split_sentences(" ".join(script.segments()[:-1]))))
+        script, bad = self._unsupported(script, page_text)
         if bad:
             raise Reject("unsupported claim after rewrite: " + bad[0].sentence[:200])
         return script
+
+    def _unsupported(self, script: Script, page_text: str) -> tuple[Script, list[FactResult]]:
+        """Claims the page does not back. Unsupported cover words are simply dropped; the hook replaces them."""
+        cover = [script.thumbnail_text] if script.thumbnail_text else []
+        sentences = split_sentences(" ".join(script.claims())) + cover
+        results = check_facts(self.s.llm, self.cfg.gemini.text_model, page_text, sentences)
+        if cover and not results[-1].supported:
+            script = script.model_copy(update={"thumbnail_text": ""})
+        return script, unsupported(results[: len(results) - len(cover)])
 
     def _script(self, video: Video) -> VideoState:
         self._write_script(video, video.feedback)
@@ -372,12 +439,22 @@ class Producer:
             self.progress.step(tool_index / len(tools), f"Recording {tool['domain']}")
             point_ids = [i for i, p in enumerate(script.points) if p.tool_index == tool_index]
             points = [script.points[i] for i in point_ids]
-            stops = [Stop(p.scroll_target, p.narration, narration_seconds(p.narration)) for p in points]
+            stops = [
+                Stop(
+                    p.scroll_target,
+                    p.narration,
+                    max(narration_seconds(p.narration), MIN_TOOL_S if p.uses_tool else 0.0),
+                    _trial_of(tool) if p.uses_tool else None,
+                )
+                for p in points
+            ]
             try:
                 intro = narration_seconds(script.hook)
                 result = self.s.recorder.record(tool["url"], stops, work / f"rec_{tool_index}", intro)
             except PageBlocked as exc:
                 raise Reject(f"{tool['domain']}: {exc}") from exc
+            except ToolNotShown as exc:
+                return self._without_tool(video, exc)
             timings = [
                 asdict(PointTiming(point_ids[t.index], t.start_s, t.end_s, t.found))
                 for t in result.points
@@ -388,9 +465,23 @@ class Producer:
                 "recording",
                 result.path,
                 result.duration_s,
-                {"tool_index": tool_index, "points": timings},
+                {
+                    "tool_index": tool_index,
+                    "points": timings,
+                    "focus": [asdict(f) for f in result.focus],
+                    "events": [asdict(e) for e in result.events],
+                },
             )
         return VideoState.RECORDED
+
+    def _without_tool(self, video: Video, reason: ToolNotShown) -> VideoState:
+        """The script talks about a result viewers would not see: write one without it and film again."""
+        log_event("tool_not_shown", logging.WARNING, video_id=video.id, reason=str(reason)[:300])
+        tools = [{**t, "trial": None} for t in self.tools_of(video)]
+        video = self.repo.update_video(video.id, tools_json=json.dumps(tools))
+        if video.id not in marked(self.repo, OWN_SCRIPT_KEY):  # words edited by hand are kept
+            self._write_script(video, video.feedback)
+        return VideoState.SCRIPTED
 
     def _voice(self, video: Video) -> VideoState:
         script = self.script_of(video)
@@ -468,6 +559,8 @@ class Producer:
                     asset.duration_s or 0.0,
                     [PointTiming(**p) for p in meta["points"]],
                     int(meta["tool_index"]),
+                    [Focus(**f) for f in meta.get("focus", [])],
+                    [Action(**e) for e in meta["events"]] if "events" in meta else None,
                 )
             )
         broll = [Path(a.path).relative_to(work).as_posix() for a in self.repo.assets(video.id, "broll")]
@@ -481,40 +574,65 @@ class Producer:
             script.hook,
             script.cta,
         )
-        tools = [{"name": t["name"], "domain": t["domain"]} for t in self.tools_of(video)]
+        tools = [
+            {"name": t["name"], "domain": t["domain"], "summary": t.get("summary", "")} for t in self.named_tools(video)
+        ]
         voice_src = Path(voice_asset.path).relative_to(work).as_posix()
         captions = build_captions(words, script.segments(), [s.start_s for s in segments])
-        props = build_props(video.format, timeline, captions, voice_src, music_src, tools)
+        headline = script.thumbnail_text or script.hook
+        brand = self.cfg.brand.name
+        props = build_props(video.format, timeline, captions, voice_src, music_src, tools, brand, headline)
         props_path = work / "props.json"
         write_props(props_path, props)
+        self._thumbnail(video, props_path, headline)
         final = work / "final.mp4"
         self.s.renderer.render(composition_for(video.format), props_path, final, self._render_step)
         self.repo.delete_assets(video.id, "render")
+        actions = timeline.actions(recordings)
         self.repo.add_asset(
             video.id,
             "render",
             final,
             timeline.duration_s,
-            {"recording_share": round(timeline.recording_share(), 3)},
+            {
+                "recording_share": round(timeline.recording_share(), 3),
+                "actions": None if actions is None else [asdict(a) for a in actions],
+            },
         )
         return VideoState.RENDERED
 
     def _render_step(self, fraction: float, detail: str) -> None:
         self.progress.step(CAPTIONS_SHARE + (1 - CAPTIONS_SHARE) * fraction, detail)
 
+    def _thumbnail(self, video: Video, props_path: Path, headline: str) -> None:
+        """A video without a cover can still be posted, so a drawing problem is only logged."""
+        self.repo.delete_assets(video.id, "thumbnail")
+        path = props_path.parent / "thumbnail.jpg"
+        try:
+            self.s.renderer.still(THUMBNAIL, props_path, path)
+        except Exception as exc:
+            log_event("thumbnail_failed", logging.WARNING, video_id=video.id, error=str(exc)[:500])
+            return
+        self.repo.add_asset(video.id, "thumbnail", path, None, {"headline": headline})
+
     def _music(self, video: Video, work: Path) -> str | None:
+        levelled = work / "music.wav"
         existing = self.repo.assets(video.id, "music")
-        if existing:
-            return Path(existing[-1].path).relative_to(work).as_posix()
-        track = pick_music(self.paths.music, self.repo.kv_get("recent_music", []))
+        if existing and Path(existing[-1].path).name == levelled.name:
+            return levelled.name
+        track = (
+            Path(existing[-1].path)  # chosen by an older version, which did not level it
+            if existing
+            else pick_music(self.paths.music, self.repo.kv_get("recent_music", []))
+        )
         if track is None:
             log_event("music_missing", video_id=video.id)
             return None
-        dst = work / f"music{track.suffix.lower()}"
-        shutil.copyfile(track, dst)
-        self.repo.add_asset(video.id, "music", dst, None, {"track": track.name})
+        self.s.media.loudnorm(track, levelled, MUSIC_LUFS)
+        self.repo.delete_assets(video.id, "music")
+        self.repo.add_asset(video.id, "music", levelled, None, {"track": track.name})
         self.repo.kv_push_recent("recent_music", track.name, keep=5)
-        return dst.name
+        return levelled.name
 
     def _check(self, video: Video) -> VideoState:
         script = self.script_of(video)
@@ -537,10 +655,14 @@ class Producer:
         if problems:
             raise Reject("QA: " + "; ".join(problems))
         if self.s.safety_checks:
-            return self._gate(video, script, caption, final)
+            log = json.loads(render.meta_json).get("actions")
+            actions = None if log is None else [Action(**a) for a in log]
+            return self._gate(video, script, caption, final, actions)
         return VideoState.CHECKED
 
-    def _gate(self, video: Video, script: Script, caption: str, final: Path) -> VideoState:
+    def _gate(
+        self, video: Video, script: Script, caption: str, final: Path, actions: list[Action] | None
+    ) -> VideoState:
         """FR-GATE-1..4."""
         q = self.cfg.quality
         self.progress.step(0.5, "Reviewing the finished video")
@@ -553,6 +675,8 @@ class Producer:
             frames,
             q.gate_min_avg,
             q.gate_min_single,
+            self.s.media.duration(final),
+            actions,
         )
         attempt = video.gate_attempts + 1
         self.repo.add_gate_score(

@@ -201,10 +201,10 @@ def check_settings(settings: Settings) -> list[Check]:
     tracks = [p for p in paths.music.glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg", ".aac"}]
     out.append(
         Check(
-            "Music tracks (15-20)",
+            "Music tracks (6 or more)",
             len(tracks) >= 6,
             f"{len(tracks)} found",
-            "Download 'no attribution required' tracks from the YouTube Audio Library into assets/music/.",
+            "Run `reels-bot add-music`, or put 'no attribution required' YouTube Audio Library tracks there.",
         )
     )
     out.append(

@@ -399,3 +399,10 @@ def test_multiple_platforms_publish_same_video(env: Env) -> None:
     assert result is not None and result.state == VideoState.POSTED.value
     assert {p.platform for p in env.repo.posts_for_video(video.id)} == {"youtube", "instagram", "facebook"}
     assert not env.publishers["instagram"].uploads[0].title.endswith("#Shorts")
+
+
+def test_the_judge_sees_enough_frames_and_the_filmed_actions(env: Env) -> None:
+    env.app().produce(count=1)
+    assert env.llm.judged_frames == [24]
+    prompt = next(p for p in env.llm.prompts if p.startswith("You are a strict reviewer"))
+    assert "the cursor clicks a control on the page" in prompt

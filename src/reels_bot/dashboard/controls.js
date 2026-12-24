@@ -170,6 +170,7 @@ const SCRIPT_FIELDS = [
 ];
 const SCRIPT_END_FIELDS = [
   ["cta", "Closing line", "Last spoken line", 2],
+  ["thumbnail_text", "Thumbnail words", "Up to 6 words on the cover image", 1],
   ["caption", "Caption", "Post text, up to 300 characters", 3],
   ["hashtags", "Hashtags", "3 to 5, separated by commas", 1],
   ["broll_queries", "Stock clip searches", "Exactly 2, separated by commas", 1],
@@ -178,6 +179,11 @@ const POINT_FIELDS = [
   ["on_screen_text", "On-screen text", "Up to 6 words", 1],
   ["narration", "Spoken words", "", 3],
   ["scroll_target", "Show this part of the page", "Text copied exactly from the website", 1],
+];
+
+const PRODUCT_FIELDS = [
+  ["name", "Product name", "", 1],
+  ["summary", "What it is", "Up to 14 words, said after the name", 1],
 ];
 
 function asText(value) {
@@ -201,6 +207,10 @@ function scriptFormHtml(d) {
         <fieldset class="ctl-point"><legend>Point ${i + 1}</legend>
           ${POINT_FIELDS.map((def) => scriptField(`sf-${i}-${def[0]}`, p[def[0]] || "", def)).join("")}
         </fieldset>`).join("")}
+      ${(draft.products || []).map((p, i) => `
+        <fieldset class="ctl-point"><legend>Introduced at the end</legend>
+          ${PRODUCT_FIELDS.map((def) => scriptField(`sf-product-${i}-${def[0]}`, p[def[0]] || "", def)).join("")}
+        </fieldset>`).join("")}
       ${SCRIPT_END_FIELDS.map(field).join("")}
       <p class="faint">Only the steps your changes affect are made again. The caption and title can change without a rebuild. Your words are not fact-checked.</p>
       <div class="ctl-row">
@@ -221,7 +231,9 @@ function readScriptForm() {
     ...p,
     ...Object.fromEntries(POINT_FIELDS.map(([key]) => [key, $(`sf-${i}-${key}`).value.trim()])),
   }));
-  return { ...Object.fromEntries(flat), points };
+  const products = (state.scriptDraft.values.products || []).map((_, i) =>
+    Object.fromEntries(PRODUCT_FIELDS.map(([key]) => [key, $(`sf-product-${i}-${key}`).value.trim()])));
+  return { ...Object.fromEntries(flat), points, products };
 }
 
 function editingScript(videoId) {

@@ -38,6 +38,9 @@ STAGES: tuple[Stage, ...] = (
     Stage(VideoState.RENDERED.value, "check", "Check", 6),
     Stage(VideoState.CHECKED.value, "queue", "Queue", 1),
 )
+# What a run reports about the video it is working on; dropped when that video is done.
+_VIDEO_FIELDS = frozenset({"video_started_at", "stage", "stage_label", "state", "stage_started_at"})
+_NO_VIDEO: dict[str, Any] = {"phase": "ideas", "video_id": None, "percent": 0}
 _INDEX = {stage.state: i for i, stage in enumerate(STAGES)}
 
 
@@ -74,10 +77,8 @@ class Progress:
         self._data = {
             "title": title,
             "pid": os.getpid(),
-            "phase": "ideas",
+            **_NO_VIDEO,
             "detail": "Getting ready",
-            "video_id": None,
-            "percent": 0,
             "started_at": now,
         }
         self._write(force=True)
@@ -136,9 +137,19 @@ class Progress:
     def video_done(self, video: Video) -> None:
         reason = video.reject_reason or video.last_error
         self._results.append({"video_id": video.id, "state": video.state, "reason": reason})
+        self._leave_video(f"Finished with video #{video.id}")
         self.echo(f"video {video.id}: {video.state}" + (f" - {reason}" if reason else ""))
 
     # ------------------------------------------------------------- internals
+    def _leave_video(self, detail: str) -> None:
+        """The run goes on, but no longer with this video, so stop showing it as being worked on."""
+        with self._lock:
+            if not self._data:
+                return
+            kept = {key: value for key, value in self._data.items() if key not in _VIDEO_FIELDS}
+            self._data = {**kept, **_NO_VIDEO, "detail": detail}
+        self._write(force=True)
+
     def _update(self, *, force: bool = False, **fields: Any) -> None:
         with self._lock:
             if not self._data:

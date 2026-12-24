@@ -77,13 +77,17 @@ def _changed_step(old: Script, new: Script) -> str | None:
         return "record"  # sections are filmed for as long as their narration takes
     if old.broll_queries != new.broll_queries:
         return "broll"
-    if [p.on_screen_text for p in old.points] != [p.on_screen_text for p in new.points]:
+    if old.thumbnail_text != new.thumbnail_text or [p.on_screen_text for p in old.points] != [
+        p.on_screen_text for p in new.points
+    ]:
         return "render"
     return None
 
 
 def _script_error(loc: tuple[int | str, ...], msg: str) -> str:
     """("points", 0, "narration") -> "Point 1 narration: ..."."""
+    if loc[0] == "products":
+        return f"Introduced at the end, {'what it is' if loc[-1] == 'summary' else 'product name'}: {msg}"
     point = f"Point {loc[1] + 1} " if len(loc) > 1 and isinstance(loc[1], int) and loc[0] == "points" else ""
     text = msg.removeprefix("Value error, ")
     field = str(loc[-1])

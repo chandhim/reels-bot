@@ -18,7 +18,7 @@ from reels_bot.formats import choose_format
 from reels_bot.http import HttpClient, HttpError
 from reels_bot.ideas.score import IdeaService, affiliate_for
 from reels_bot.ideas.sources import GitHubSource, HackerNewsSource, ProductHuntSource, clean_show_hn_title, domain_of
-from reels_bot.interfaces import PageSnapshot, PointTiming, PublishError, StockClip
+from reels_bot.interfaces import Action, Focus, PageSnapshot, PointTiming, PublishError, StockClip
 from reels_bot.ops.killswitch import KillSwitch
 from reels_bot.ops.log import prune_logs, scrub
 from reels_bot.ops.meta_auth import code_from_redirect, refresh_meta_tokens
@@ -29,14 +29,33 @@ from reels_bot.publish.meta import classify_meta_error
 from reels_bot.publish.youtube import classify_google_error
 from reels_bot.qa import checks
 from reels_bot.qa.duplicates import cosine, is_duplicate, pack, unpack
-from reels_bot.qa.gate import decide
+from reels_bot.qa.gate import decide, judge
 from reels_bot.record.detect import blocked_reason
 from reels_bot.render.remotion import pick_music
 from reels_bot.render.timeline import RecordingInfo, build_timeline
-from reels_bot.script.writer import Script, ScriptRejected, ScriptWriter, ToolPage, validate_script, word_count
+from reels_bot.script.writer import (
+    MAX_WORDS,
+    MIN_WORDS,
+    Script,
+    ScriptRejected,
+    ScriptWriter,
+    ToolPage,
+    validate_script,
+    word_count,
+)
 from reels_bot.voice.tts import SegmentTiming, pick_voice
 from tests.conftest import ROOT, Env
-from tests.fakes import FakeAlerter, FakeLLM, FakeSource, FakeStock, candidates, html_to_text, make_script, page_html
+from tests.fakes import (
+    FakeAlerter,
+    FakeLLM,
+    FakeRenderer,
+    FakeSource,
+    FakeStock,
+    candidates,
+    html_to_text,
+    make_script,
+    page_html,
+)
 
 # ------------------------------------------------------------------ config (FR-CFG-1..3)
 
@@ -265,7 +284,7 @@ def tool_pages(n: int = 1) -> list[ToolPage]:
 def test_valid_script_passes_and_word_count_in_range() -> None:
     script = Script.model_validate(make_script("tool_spotlight", 1))
     assert validate_script(script, tool_pages(), ["revolutionary"], "tool_spotlight") == []
-    assert 75 <= word_count(script.narration_text()) <= 110
+    assert MIN_WORDS <= word_count(script.narration_text()) <= MAX_WORDS
 
 
 def test_script_rules() -> None:
@@ -446,6 +465,34 @@ def test_timeline_spotlight_layout() -> None:
         window = rec.points[shot.point_index or 0]
         used = shot.duration * shot.layers[0].playback_rate
         assert used <= window.end_s - window.start_s + 0.05 or shot.layers[0].playback_rate == 0.5
+
+
+def test_close_ups_follow_the_footage_they_were_filmed_in() -> None:
+    segs = [SegmentTiming(i, "point", "x", s, s + 5.0) for i, s in enumerate([0.0, 5.0, 10.0, 15.0, 20.0])]
+    points = [PointTiming(i, 5.0 + 4 * i, 9.0 + 4 * i, True) for i in range(3)]
+    focus = [Focus(6.0, 0.3, 0.2, 1.3), Focus(8.0, 0.3, 0.2, 1.0), Focus(9.5, 0.6, 0.4, 1.2)]
+    rec = RecordingInfo("rec_0/recording.mp4", 17, points, focus=focus)
+    tl = build_timeline("tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], [], "h", "c")
+    first = tl.shots[1].layers[0]
+    assert [f.zoom for f in first.focus] == [1.3, 1.0]
+    assert first.focus[0].at_s == pytest.approx(1.0 / first.playback_rate, abs=0.01)
+    assert [f.x for f in tl.shots[2].layers[0].focus] == [0.6]
+
+
+def test_split_screens_have_no_close_ups() -> None:
+    segs = [SegmentTiming(i, "point", "x", s, s + 5.0) for i, s in enumerate([0.0, 5.0, 10.0, 15.0, 20.0])]
+    points = [PointTiming(i, 5.0 + 4 * i, 9.0 + 4 * i, True) for i in range(3)]
+    recs = [RecordingInfo(f"rec_{t}/recording.mp4", 17, points, t, [Focus(6.0, 0.3, 0.2, 1.3)]) for t in (0, 1)]
+    tl = build_timeline("tool_vs_tool", segs, ["a", "b", "c"], [0, 1, 0], recs, [], "h", "c")
+    assert [layer.focus for shot in tl.shots if shot.kind == "split" for layer in shot.layers] == [[]] * 6
+
+
+def test_the_ending_shows_the_product_not_only_a_stock_clip() -> None:
+    segs = [SegmentTiming(i, "point", "x", s, s + 5.0) for i, s in enumerate([0.0, 5.0, 10.0, 15.0, 20.0])]
+    points = [PointTiming(i, 5.0 + 4 * i, 9.0 + 4 * i, True) for i in range(3)]
+    rec = RecordingInfo("rec_0/recording.mp4", 17, points)
+    tl = build_timeline("tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], ["b.mp4"], "h", "c")
+    assert [layer.src for layer in tl.shots[-1].layers] == ["rec_0/recording.mp4"]
 
 
 def test_timeline_split_screen_for_vs() -> None:
@@ -724,7 +771,7 @@ def test_status_report_and_summary(env: Env) -> None:
 
 
 def test_failed_stage_retries_then_rejects(env: Env) -> None:
-    class BrokenRenderer:
+    class BrokenRenderer(FakeRenderer):
         def render(self, composition: str, props_path: Path, out_path: Path, on_progress: object = None) -> None:
             raise RuntimeError("renderer crashed")
 
@@ -735,3 +782,60 @@ def test_failed_stage_retries_then_rejects(env: Env) -> None:
     bot.produce(count=0)
     video = bot.produce(count=0)[-1]
     assert video.state == VideoState.REJECTED.value and "failed 3 times" in (video.reject_reason or "")
+
+
+def test_the_judge_is_told_what_happens_when_in_the_finished_video() -> None:
+    segs = [SegmentTiming(i, "point", "x", s, s + 5.0) for i, s in enumerate([0.0, 5.0, 10.0, 15.0, 20.0])]
+    points = [PointTiming(i, 5.0 + 4 * i, 9.0 + 4 * i, True) for i in range(3)]
+    events = [Action("demo", 2.0, 5.0), Action("tap", 6.0, 8.0), Action("point", 14.0, 16.0)]
+    rec = RecordingInfo("rec_0/recording.mp4", 17, points, events=events)
+    tl = build_timeline("tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], [], "h", "c")
+    shown = tl.actions([rec])
+    assert [a.kind for a in shown] == ["demo", "tap", "point"], "each once, though the ending shows the demo again"
+    tap, rate = shown[1], tl.shots[1].layers[0].playback_rate
+    assert tap.start_s == pytest.approx(tl.shots[1].start + 1.0 / rate, abs=0.05)
+    assert tap.end_s == pytest.approx(tl.shots[1].start + 3.0 / rate, abs=0.05)
+    assert all(a.end_s <= tl.duration_s for a in shown)
+
+
+def test_the_judge_prompt_lists_actions_and_frame_times() -> None:
+    llm = FakeLLM()
+    script = Script.model_validate(make_script("tool_spotlight", 1))
+    frames = [b"x"] * 4
+    judge(llm, "m", script, "caption", frames, 7, 5, 20.0, [Action("tap", 3.04, 6.0), Action("demo", 8.0, 12.5)])
+    prompt = llm.prompts[-1]
+    assert "3.0-6.0 s" in prompt and "8.0-12.5 s" in prompt
+    assert "2.5, 7.5, 12.5, 17.5" in prompt
+    assert "{{" not in prompt
+
+
+def test_the_judge_prompt_is_honest_when_nothing_was_done() -> None:
+    llm = FakeLLM()
+    judge(llm, "m", Script.model_validate(make_script("tool_spotlight", 1)), "caption", [b"x"], 7, 5, 20.0, [])
+    assert "nothing besides scrolling" in llm.prompts[-1]
+
+
+def test_an_action_cut_off_before_it_can_be_seen_is_not_listed() -> None:
+    segs = [SegmentTiming(i, "point", "x", s, s + 5.0) for i, s in enumerate([0.0, 5.0, 10.0, 15.0, 20.0])]
+    points = [PointTiming(i, 5.0 + 8 * i, 13.0 + 8 * i, True) for i in range(3)]  # longer than the 5 s shots
+    events = [Action("tap", 6.0, 8.0), Action("tap", 9.8, 12.0), Action("tap", 11.0, 13.0)]
+    rec = RecordingInfo("rec_0/recording.mp4", 29, points, events=events)
+    tl = build_timeline("tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], [], "h", "c")
+    assert len(tl.actions([rec]) or []) == 1
+
+
+def test_split_screens_and_old_recordings_have_no_action_log() -> None:
+    segs = [SegmentTiming(i, "point", "x", s, s + 5.0) for i, s in enumerate([0.0, 5.0, 10.0, 15.0, 20.0])]
+    points = [PointTiming(i, 5.0 + 4 * i, 9.0 + 4 * i, True) for i in range(3)]
+    recs = [RecordingInfo(f"rec_{t}/recording.mp4", 17, points, t, events=[Action("tap", 6.0, 8.0)]) for t in (0, 1)]
+    split = build_timeline("tool_vs_tool", segs, ["a", "b", "c"], [0, 1, 0], recs, [], "h", "c")
+    assert split.actions(recs) is None, "a split screen shows only a strip of the page"
+    old = RecordingInfo("rec_0/recording.mp4", 17, points)
+    tl = build_timeline("tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [old], [], "h", "c")
+    assert tl.actions([old]) is None
+
+
+def test_the_judge_is_not_told_that_nothing_happened_when_no_log_was_kept() -> None:
+    llm = FakeLLM()
+    judge(llm, "m", Script.model_validate(make_script("tool_spotlight", 1)), "caption", [b"x"], 7, 5, 20.0, None)
+    assert "no log was kept" in llm.prompts[-1] and "nothing besides scrolling" not in llm.prompts[-1]

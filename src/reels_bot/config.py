@@ -97,6 +97,10 @@ class AiLabelConfig(_Strict):
     synthetic_voice_counts_as_ai: bool = True
 
 
+class BrandConfig(_Strict):
+    name: str = Field(default="", max_length=30)  # shown on thumbnails, the opening and the closing card
+
+
 class AppConfig(_Strict):
     dry_run: bool = True
     review_scripts: bool = False  # hold each new script until a person approves it
@@ -115,6 +119,7 @@ class AppConfig(_Strict):
     affiliates: dict[str, str] = Field(default_factory=dict)
     link_in_bio_url: str = ""
     channel_hashtags: list[str] = Field(default_factory=lambda: ["#AITools"])
+    brand: BrandConfig = BrandConfig()
     ai_label: AiLabelConfig = AiLabelConfig()
     platforms: PlatformsConfig = PlatformsConfig()
     quality: QualityConfig = QualityConfig()

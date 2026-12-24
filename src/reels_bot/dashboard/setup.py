@@ -20,7 +20,7 @@ from reels_bot.ops.env_edit import EnvError, env_summary, save_youtube_client, w
 from reels_bot.ops.log import log_event
 from reels_bot.ops.tokens import TokenStore
 from reels_bot.publish import tiktok
-from reels_bot.publish.hashtags import brands, final_hashtags
+from reels_bot.publish.hashtags import brands, final_hashtags, with_products
 from reels_bot.qa.checks import DISCLOSURE
 from reels_bot.script.writer import Script
 
@@ -155,7 +155,7 @@ class SetupRoutes:
         paid = any(affiliate_for(str(t.get("domain", "")), cfg.affiliates) for t in tools)
         caption = tiktok.tiktok_caption(
             script.caption,
-            final_hashtags(script.hashtags, brands(tools), cfg.channel_hashtags),
+            final_hashtags(script.hashtags, brands(with_products(tools, script)), cfg.channel_hashtags),
             bool(cfg.link_in_bio_url),
             DISCLOSURE if paid else "",
         )

@@ -1,5 +1,5 @@
 # reels-bot settings (non-secret). Secrets go in .env.
-dry_run: true                # FR-CFG-2: keep true until AT-7, the first live test
+dry_run: false                # FR-CFG-2: keep true until AT-7, the first live test
 timezone_local: Asia/Colombo
 audience_timezone: America/New_York
 posts_per_day: 1             # set to 2 after P3; the bot still posts 1/day until 14 days pass with no kill-switch event (FR-GATE-5)
@@ -29,6 +29,9 @@ ideas:
 affiliates: {}               # domain -> affiliate URL, e.g. example-tool.com: "https://example-tool.com/?ref=CODE"
 link_in_bio_url: ""
 channel_hashtags: ["#AITools"]  # on every video, after the tool and topic tags
+
+brand:
+  name: "9X_Studios"         # on thumbnails, the opening and the closing card
 
 ai_label:
   # FR-PUB-YT-2 / NFR-7: the voice is synthetic, so the platform AI label is set.

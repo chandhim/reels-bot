@@ -42,22 +42,27 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def kill_tree(proc: subprocess.Popen[str]) -> None:
-    """Stop a process we started and everything it launched (FFmpeg, Node, Chromium)."""
-    if proc.poll() is not None:
-        return
+def kill_pid_tree(pid: int) -> None:
+    """Stop a process and everything it launched. Outside Windows it must lead its own process group."""
     if sys.platform == "win32":
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
                 capture_output=True,
                 timeout=KILL_TIMEOUT_S,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-    else:  # started with start_new_session=True, so the pid is also the process group id
+    else:
         with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGTERM)
+            os.killpg(pid, signal.SIGTERM)
+
+
+def kill_tree(proc: subprocess.Popen[str]) -> None:
+    """Stop a process we started (with start_new_session=True) and everything it launched (FFmpeg, Node, Chromium)."""
+    if proc.poll() is not None:
+        return
+    kill_pid_tree(proc.pid)
     if proc.poll() is None:
         with contextlib.suppress(OSError):
             proc.terminate()

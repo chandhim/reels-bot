@@ -16,6 +16,7 @@ from typing import Any
 
 FPS = 30
 JPEG_QUALITY = 92
+SLOW_PHOTO_S = 0.12  # pages this heavy are moved at 15 fps, or filming would take many minutes
 HOLD_TICKS = 2  # while the page stands still, 15 photos a second are enough for its own animations
 SCROLL_MIN_S, SCROLL_MAX_S = 0.8, 1.8
 SCROLL_PX_PER_S = 1400
@@ -36,6 +37,7 @@ class PageCamera:
     def __init__(self, page: Any, out_path: Path) -> None:
         self.page = page
         self.frames = 0
+        self._photo_s = 0.0
         self._errors = tempfile.TemporaryFile()  # noqa: SIM115 - closed in __exit__
         color = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
         tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
@@ -54,7 +56,9 @@ class PageCamera:
         return self.frames / FPS
 
     def shoot(self, ticks: int = 1) -> None:
+        started = time.monotonic()
         photo = self.page.screenshot(type="jpeg", quality=JPEG_QUALITY)
+        self._photo_s = time.monotonic() - started
         assert self._ffmpeg.stdin is not None
         try:
             for _ in range(ticks):
@@ -72,25 +76,50 @@ class PageCamera:
             if rest > 0:
                 self.page.wait_for_timeout(rest * 1000)
 
+    def scroll_seconds(self, target_y: float) -> float:
+        return min(SCROLL_MAX_S, max(SCROLL_MIN_S, abs(target_y - self._scroll_y()) / SCROLL_PX_PER_S))
+
     def scroll_to(self, target_y: float) -> None:
-        start = self._scroll_y()
-        seconds = min(SCROLL_MAX_S, max(SCROLL_MIN_S, abs(target_y - start) / SCROLL_PX_PER_S))
-        self._glide(start, target_y, seconds, ease)
+        self._glide(self._scroll_y(), target_y, self.scroll_seconds(target_y), ease)
 
     def drift(self, seconds: float) -> None:
         """Keep moving slowly down the section while the voice talks about it."""
         start = self._scroll_y()
         self._glide(start, start + DRIFT_PX_PER_S * seconds, seconds, lambda p: p)
 
+    def move(
+        self,
+        start: tuple[float, float],
+        end: tuple[float, float],
+        seconds: float,
+        place: Callable[[tuple[float, float]], None],
+    ) -> None:
+        """Film something travelling between two places on the screen."""
+
+        def at(p: float) -> None:
+            place((start[0] + (end[0] - start[0]) * p, start[1] + (end[1] - start[1]) * p))
+
+        self._animate(seconds, lambda p: at(ease(p)))
+
+    def _animate(self, seconds: float, show: Callable[[float], None]) -> None:
+        """Film a change from 0 to 1 that takes `seconds`."""
+        steps = max(1, round(seconds * FPS))
+        done = 0
+        while done < steps:
+            ticks = min(steps - done, HOLD_TICKS if self._photo_s > SLOW_PHOTO_S else 1)
+            done += ticks
+            show(done / steps)
+            self.shoot(ticks)
+
     def _scroll_y(self) -> float:
         return float(self.page.evaluate("window.scrollY"))
 
     def _glide(self, start: float, end: float, seconds: float, curve: Callable[[float], float]) -> None:
-        steps = max(1, round(seconds * FPS))
-        for i in range(1, steps + 1):
-            y = start + (end - start) * curve(i / steps)
+        def show(p: float) -> None:
+            y = start + (end - start) * curve(p)
             self.page.evaluate("(y) => window.scrollTo({top: y, behavior: 'instant'})", y)
-            self.shoot()
+
+        self._animate(seconds, show)
 
     def _error_text(self) -> str:
         self._errors.seek(0)

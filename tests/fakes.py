@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from reels_bot.interfaces import (
+    Action,
     Candidate,
     PageSnapshot,
     PointTiming,
@@ -81,6 +82,8 @@ def make_script(
         "hashtags": ["#ai", "#aitools", "#productivity"],
         "broll_queries": ["person typing laptop", "office desk morning"],
         "format": fmt,
+        "products": [{"name": "MailMate", "summary": "an AI assistant that drafts your email replies"}] * tools,
+        "thumbnail_text": "Answer emails in seconds",
     }
 
 
@@ -97,10 +100,12 @@ class FakeLLM:
     script_queue: list[Any] = field(default_factory=list)
     judge_queue: list[dict[str, Any]] = field(default_factory=list)
     fact_supported: bool = True
+    unsupported_text: str = ""
     idea_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     prompts: list[str] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)
     script_counter: int = 0
+    judged_frames: list[int] = field(default_factory=list)
 
     def _count(self, kind: str) -> None:
         self.calls[kind] = self.calls.get(kind, 0) + 1
@@ -142,6 +147,7 @@ class FakeLLM:
         if prompt.startswith("You are a strict reviewer"):
             self._count("judge")
             assert images, "judge must receive frames"
+            self.judged_frames.append(len(images))
             if self.judge_queue:
                 return self.judge_queue.pop(0)
             return {
@@ -156,7 +162,12 @@ class FakeLLM:
             sentences = re.findall(r"^(\d+)\. (.*)$", prompt.split("SENTENCES:")[-1], flags=re.M)
             return {
                 "results": [
-                    {"index": int(i), "sentence": s, "supported": self.fact_supported, "reason": ""}
+                    {
+                        "index": int(i),
+                        "sentence": s,
+                        "supported": self.fact_supported and s != self.unsupported_text,
+                        "reason": "",
+                    }
                     for i, s in sentences
                 ]
             }
@@ -189,15 +200,20 @@ class FakeRecorder:
     def __init__(self, duration: float = 28.0) -> None:
         self.duration = duration
         self.calls: list[tuple[str, list[str]]] = []
+        self.stops: list[Stop] = []
+        self.tool_error: Exception | None = None  # raised when asked to film a tool
 
     def record(self, url: str, stops: list[Stop], out_dir: Path, intro_s: float) -> RecordingResult:
         targets = [s.target for s in stops]
+        self.stops = stops
+        if self.tool_error and any(s.trial for s in stops):
+            raise self.tool_error
         self.calls.append((url, targets))
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / "recording.mp4"
         path.write_bytes(b"fake-mp4")
         points = [PointTiming(i, 2.0 + 4.0 * i, 5.0 + 4.0 * i, True) for i in range(len(targets))]
-        return RecordingResult(path, self.duration, points)
+        return RecordingResult(path, self.duration, points, [Action("tap", 2.5, 4.0)])
 
 
 # ------------------------------------------------------------------ audio / video
@@ -298,6 +314,11 @@ class FakeStock:
 class FakeRenderer:
     def __init__(self) -> None:
         self.renders: list[tuple[str, dict[str, Any]]] = []
+        self.stills: list[dict[str, Any]] = []
+
+    def still(self, composition: str, props_path: Path, out_path: Path) -> None:
+        self.stills.append(json.loads(props_path.read_text(encoding="utf-8")))
+        out_path.write_bytes(b"jpeg")
 
     def render(
         self,
@@ -343,6 +364,13 @@ class FakePublisher:
         self.errors: list[PublishError] = []
         self.remote_status = RemoteStatus("ok")
         self.metric_views: dict[str, int] = {}
+        self.thumbnails: list[tuple[str, Path]] = []
+        self.thumbnail_error: Exception | None = None
+
+    def set_thumbnail(self, remote_id: str, path: Path) -> None:
+        if self.thumbnail_error:
+            raise self.thumbnail_error
+        self.thumbnails.append((remote_id, path))
 
     def publish(self, request: PublishRequest) -> PublishResult:
         if self.errors:

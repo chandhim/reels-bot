@@ -5,7 +5,10 @@ CAPTION: {{caption}}
 SCRIPT:
 {{script}}
 
-You also get {{frame_count}} frames sampled evenly from the finished vertical video.
+You also get {{frame_count}} frames sampled evenly from the finished vertical video, in order, taken at these seconds: {{frame_times}}. Compare neighbouring frames to see what moves.
+
+What was done on the page while it was filmed, by time in the video (a log, not a claim of quality; if the frames do not show it, do not count it):
+{{actions}}
 
 Score each from 1 to 10 and give one short reason for each:
 - "hook": will the first 3 seconds stop a viewer from scrolling?

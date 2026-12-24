@@ -8,12 +8,27 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import type {Layer, Theme} from './types';
+import type {Focus, Layer, Theme} from './types';
 
 export const toFrames = (seconds: number, fps: number) => Math.max(0, Math.round(seconds * fps));
 
 const PAGE_RATIO = 1920 / 1080; // recordings are filmed at this shape
 const BAR_HEIGHT = 64;
+const CLOSE_UP_S = 0.45;
+
+/** Where the camera looks at this moment, moving smoothly from each close-up to the next. */
+const cameraAt = (seconds: number, focus: Focus[]) =>
+  focus.reduce(
+    (at, next) => {
+      const p = interpolate(seconds, [next.at_s, next.at_s + CLOSE_UP_S], [0, 1], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+        easing: Easing.inOut(Easing.cubic),
+      });
+      return {x: at.x + (next.x - at.x) * p, y: at.y + (next.y - at.y) * p, zoom: at.zoom + (next.zoom - at.zoom) * p};
+    },
+    {x: 0.5, y: 0.34, zoom: 1},
+  );
 
 export const Backdrop: React.FC<{theme: Theme; clip: string | null; dim?: number}> = ({theme, clip, dim = 0.62}) => {
   const frame = useCurrentFrame();
@@ -67,6 +82,7 @@ export const BrowserCard: React.FC<CardProps> = ({
   });
   // FR-RND-3: a slow push in; small enough that no line of the page runs out of the window.
   const push = zoom ? interpolate(frame, [0, durationInFrames], [1, 1.035], {extrapolateRight: 'clamp'}) : 1;
+  const camera = cameraAt(frame / fps, layer.focus ?? []);
   const view = height - BAR_HEIGHT;
   const pageHeight = width * PAGE_RATIO;
   const shift =
@@ -106,7 +122,7 @@ export const BrowserCard: React.FC<CardProps> = ({
           playbackRate={layer.playback_rate}
           style={{
             position: 'absolute', top: shift, left: 0, width, height: pageHeight,
-            transform: `scale(${push})`, transformOrigin: '50% 34%',
+            transform: `scale(${push * camera.zoom})`, transformOrigin: `${camera.x * 100}% ${camera.y * 100}%`,
           }}
         />
       </div>

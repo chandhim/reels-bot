@@ -22,7 +22,9 @@ from reels_bot.render.timeline import Timeline
 FPS = 30
 WIDTH, HEIGHT = 1080, 1920
 MUSIC_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".aac"}
-MUSIC_VOLUME = 0.1  # about -20 dB under the voice (FR-RND-5)
+MUSIC_LUFS = -16.0  # every track is brought to the voice's own level first
+MUSIC_VOLUME = 0.16  # then played about 16 dB under it (FR-RND-5)
+THUMBNAIL = "Thumbnail"  # Remotion composition id
 RENDER_TIMEOUT_S = 1200
 # FR-RND-4: captions never in the bottom 20% or the right 15%.
 SAFE_ZONE = {"bottomPct": 20, "rightPct": 15, "captionTopPct": 65, "captionLeftPct": 6}
@@ -65,6 +67,8 @@ def build_props(
     voice_src: str,
     music_src: str | None,
     tools: list[dict[str, str]],
+    brand: str = "",
+    headline: str = "",
 ) -> dict[str, Any]:
     return {
         "format": fmt,
@@ -78,6 +82,8 @@ def build_props(
         "shots": timeline.to_props(),
         "captions": [c.to_dict() for c in captions],
         "tools": tools,
+        "brand": brand,
+        "thumbnail": {"headline": headline, "covers": timeline.covers},
         "safeZone": SAFE_ZONE,
     }
 
@@ -93,23 +99,35 @@ class RemotionRenderer:
         out_path: Path,
         on_progress: Callable[[float, str], None] | None = None,
     ) -> None:
+        options = ["--codec=h264", "--audio-codec=aac", "--crf=18", "--jpeg-quality=95"]
+        self._run("render", composition, props_path, out_path, options, on_progress)
+
+    def still(self, composition: str, props_path: Path, out_path: Path) -> None:
+        """Draw one picture, such as the thumbnail."""
+        self._run("still", composition, props_path, out_path, ["--image-format=jpeg", "--jpeg-quality=90"])
+
+    def _run(
+        self,
+        command: str,
+        composition: str,
+        props_path: Path,
+        out_path: Path,
+        options: list[str],
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> None:
         npx = shutil.which("npx") or shutil.which("npx.cmd")
         if not npx:
             raise RenderError("npx is not on PATH; install Node 20+")
-        public_dir = props_path.parent
         args = [
             npx,
             "remotion",
-            "render",
+            command,
             "src/index.ts",
             composition,
             str(out_path.resolve()),
             f"--props={props_path.resolve()}",
-            f"--public-dir={public_dir.resolve()}",
-            "--codec=h264",
-            "--audio-codec=aac",
-            "--crf=18",
-            "--jpeg-quality=95",
+            f"--public-dir={props_path.parent.resolve()}",
+            *options,
             "--log=info",
         ]
         proc = subprocess.Popen(

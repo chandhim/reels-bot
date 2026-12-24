@@ -53,6 +53,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting(
         "channel_hashtags", "Posting", "Hashtags on every video", "words", "Added after the tool and topic hashtags."
     ),
+    Setting("brand.name", "Posting", "Channel name on videos", "text", "Shown on thumbnails and in every video."),
     Setting("link_in_bio_url", "Posting", "Link in bio", "text", "Added to every caption. Leave empty for none."),
     Setting("formats", "Production", "Video formats", "choices", options=tuple(FORMATS)),
     Setting(

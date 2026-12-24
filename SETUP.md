@@ -73,7 +73,11 @@ https://aistudio.google.com/apikey: create a key in a project **with no billing*
 
 ### 8. Music
 
-Download 15–20 tracks from the YouTube Audio Library (YouTube Studio > Audio library) filtered to **"Attribution not required"**, into `assets/music/`. The bot picks one per video at 10% volume. These files are git-ignored.
+Run `reels-bot add-music`: it makes six calm starter tracks on your computer, with no rights attached. For more variety, add tracks from the YouTube Audio Library (YouTube Studio > Audio library) filtered to **"Attribution not required"** to `assets/music/`. The bot uses a different track each time, brings it to one level and plays it about 16 dB under the voice. These files are git-ignored.
+
+### Channel name and thumbnails
+
+`brand.name` in `config.yaml` (Studio: Settings > Channel name on videos) appears on every thumbnail, opening and closing card. The bot draws a thumbnail for each video and sets it on YouTube after the upload is processed. YouTube only accepts custom thumbnails from verified accounts (https://www.youtube.com/verify); if it refuses one, the post stays up and the log says `thumbnail_refused`.
 
 ### 9. Power settings
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from reels_bot.interfaces import PostMetrics, PublishError, PublishRequest, PublishResult, RemoteStatus
@@ -139,6 +140,13 @@ class YouTubeClient:
         response = self._wrap("videos.insert", upload)
         video_id = str(response["id"])
         return PublishResult(video_id, f"https://youtube.com/shorts/{video_id}")
+
+    def set_thumbnail(self, remote_id: str, path: Path) -> None:
+        """Custom cover. For Shorts, YouTube only applies it once the video has been processed."""
+        from googleapiclient.http import MediaFileUpload
+
+        media = MediaFileUpload(str(path), mimetype="image/jpeg")
+        self._wrap("thumbnails.set", lambda: self._yt().thumbnails().set(videoId=remote_id, media_body=media).execute())
 
     def find_existing(self, request: PublishRequest) -> PublishResult | None:
         """AT-2: find an upload of this video (its links carry utm_content=<video_id>) among recent uploads."""

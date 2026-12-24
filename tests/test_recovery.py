@@ -45,7 +45,7 @@ LOW_SCORE = {
 }
 
 
-class BrokenRenderer:
+class BrokenRenderer(FakeRenderer):
     def render(self, composition: str, props_path: Path, out_path: Path, on_progress: object = None) -> None:
         raise RuntimeError("renderer crashed")
 
@@ -163,6 +163,27 @@ def test_run_reports_progress_and_result(env: Env) -> None:
     last = read_last_run(env.repo)
     assert last is not None and last["error"] is None
     assert last["results"] == [{"video_id": video.id, "state": "queued", "reason": None}]
+
+
+def test_scoring_ideas_is_not_shown_as_work_on_the_last_video(env: Env) -> None:
+    _one_idea(env)
+    failed = env.app(renderer=BrokenRenderer()).produce(count=1)[-1]
+    assert failed.state == VideoState.FAILED.value
+    env.repo.add_idea(name="Next", url="https://next.example/", domain="next.example", source="manual", source_score=0)
+    app = env.app()
+    seen: list[dict[str, Any]] = []
+    load = app.s.pages.load
+
+    def spy(url: str) -> Any:
+        seen.append(read_progress(env.repo) or {})
+        return load(url)
+
+    app.s.pages.load = spy  # type: ignore[method-assign]
+    app.produce(count=1)
+
+    scoring = next(p for p in seen if p["detail"].startswith("Scoring"))
+    assert scoring["video_id"] is None and scoring["percent"] == 0
+    assert "stage" not in scoring and scoring["phase"] == "ideas"
 
 
 def test_progress_of_a_dead_run_is_ignored(env: Env) -> None:

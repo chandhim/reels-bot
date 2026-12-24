@@ -351,6 +351,15 @@ def cleanup() -> None:
     typer.echo(f"Removed {_app_for(settings).cleanup()} work folder(s).")
 
 
+@app.command("add-music")
+def add_music() -> None:
+    """Add six starter background tracks (made on this computer, free of any rights) to assets/music/."""
+    from reels_bot.render.starter_music import add_starter_music
+
+    made = add_starter_music(_settings().paths.music)
+    typer.echo(f"Added {len(made)} track(s) to assets/music/." if made else "The starter tracks are already there.")
+
+
 @app.command()
 def dashboard(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind address (default: localhost only)."),
