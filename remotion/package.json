@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Remotion compositions for reels-bot (one per video format).",
+  "author": "Manula Chandupa <iit22011@std.uwu.ac.lk>",
   "scripts": {
     "studio": "remotion studio src/index.ts",
     "typecheck": "tsc --noEmit",
