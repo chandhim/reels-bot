@@ -6,6 +6,7 @@ must name a local host, so other websites open in the same browser cannot trigge
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import subprocess
@@ -42,6 +43,7 @@ STATIC_TYPES = {
     "run.js": "text/javascript",
     "setup.js": "text/javascript",
 }
+VERSION_LENGTH = 12  # hex characters of the content hash put in static file addresses
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self' data:; "
@@ -61,6 +63,18 @@ def reveal_in_folder(path: Path) -> None:
         subprocess.Popen(["open", "-R", str(path)])
     else:
         subprocess.Popen(["xdg-open", str(path.parent)])
+
+
+def versioned_static(html: str) -> str:
+    """Add each static file's content hash to its address in the page.
+
+    A browser that saved a file from an older dashboard would otherwise keep showing the old look; a new
+    address after every change means it always fetches the current file.
+    """
+    for name in STATIC_TYPES:
+        digest = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:VERSION_LENGTH]
+        html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={digest}"')
+    return html
 
 
 class BotHolder:
@@ -94,7 +108,8 @@ def create_app(
 
     @api.get("/", response_class=HTMLResponse)
     def page() -> str:
-        return (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", token)
+        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", token)
+        return versioned_static(html)
 
     @api.get("/static/{name}")
     def static(name: str) -> FileResponse:

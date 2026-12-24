@@ -44,6 +44,19 @@ def test_page_carries_the_token_and_loads_nothing_from_the_internet(env: Env) ->
     assert "http://" not in page.text and "https://" not in page.text  # works offline, leaks nothing
 
 
+def test_page_names_each_static_file_by_its_content_so_browsers_never_reuse_an_old_copy(env: Env) -> None:
+    import re
+
+    from reels_bot.dashboard.server import STATIC_TYPES
+
+    client, _ = _client(env)
+    page = client.get("/").text
+    for name in STATIC_TYPES:
+        match = re.search(rf'/static/{re.escape(name)}\?v=([0-9a-f]{{12}})"', page)
+        assert match, f"{name} is not versioned in the page"
+        assert client.get(f"/static/{name}?v={match.group(1)}").status_code == 200
+
+
 def test_overview_shows_mode_pause_usage_and_counts(env: Env) -> None:
     client, _bot, _vid = _queued_video(env)
     data = client.get("/api/overview").json()
