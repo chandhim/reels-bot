@@ -1,5 +1,6 @@
 # secrets and runtime state (NFR-6)
 .env
+.env.tmp
 data/
 work/
 *.client_secret*.json

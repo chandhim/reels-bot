@@ -28,6 +28,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install_tasks.ps1   # schedule 
 | Command | What it does |
 | --- | --- |
 | `reels-bot doctor [--online]` | Checks Python, Node, FFmpeg, espeak-ng, Playwright, Remotion, config, keys and tokens; prints a fix for each problem |
+| `reels-bot import-history FOLDER` | Copy posted videos from another reels-bot copy, so tools are not repeated |
 | `reels-bot auth youtube\|instagram\|facebook` | One-time sign-in; saves tokens to `data/tokens/` |
 | `reels-bot produce [--count N]` | Runs ideas through to the queue; also refreshes Meta tokens and sends the daily summary |
 | `reels-bot retry VIDEO_ID...` | Restarts failed, rejected or interrupted videos (same as Retry in Studio) |
@@ -51,6 +52,12 @@ powershell -ExecutionPolicy Bypass -File scripts\install_tasks.ps1   # schedule 
 | Settings | Posting times, platforms, formats, voices, quality scores, idea filters and safety limits (saved to `config.yaml`) |
 
 Two settings make the bot wait for you: **Ask me before filming** (`review_scripts`) and **Ask me before posting** (`require_approval`). Both are off by default.
+
+### Setup, schedule and TikTok
+
+- **Accounts & Keys**: enter keys, add the YouTube client file and sign in to YouTube, Instagram and Facebook.
+- **System & Safety**: turn the Windows schedule on or off.
+- **A video's page > Upload to TikTok yourself**: copies a caption, opens the video's folder and lets you mark it as posted.
 
 ## Layout
 

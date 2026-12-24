@@ -11,7 +11,7 @@ from reels_bot.db.repo import Repo
 from reels_bot.formats import FORMATS
 from reels_bot.ideas.sources import domain_of
 from reels_bot.interfaces import LLM, Candidate, IdeaSource, PageLoader
-from reels_bot.ops.log import log_event
+from reels_bot.ops.log import QuotaExceeded, log_event
 from reels_bot.record.detect import blocked_reason
 from reels_bot.script import prompts
 
@@ -179,6 +179,8 @@ class IdeaService:
         for idea in ideas:
             try:
                 score = self.evaluate(idea)
+            except QuotaExceeded:
+                raise  # the idea is fine: leave it, and the rest, for the next run
             except Exception as exc:
                 self._skip(idea, f"scoring failed: {str(exc)[:200]}")
                 continue

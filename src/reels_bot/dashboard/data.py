@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +13,7 @@ from sqlalchemy import func, select
 
 from reels_bot.config import Settings, load_app_config
 from reels_bot.control import APPROVED_KEY, HELD_KEY, VideoControl, marked, stop_requested
+from reels_bot.dashboard.schedule import schedule_status
 from reels_bot.db.models import (
     PIPELINE_ORDER,
     ApiUsage,
@@ -737,53 +736,4 @@ class DashboardData:
         return {"ok": True, "dry_run": enabled, "message": f"Switched mode to {mode_label}."}
 
     def scheduler_status(self) -> dict[str, Any]:
-        """Inspect Windows Task Scheduler jobs under \\ReelsBot\\ (fast, non-blocking)."""
-        expected = ("produce", "publish-due", "collect-stats", "cleanup")
-        if os.name != "nt":
-            return {
-                "supported": False,
-                "installed_count": 0,
-                "total": len(expected),
-                "tasks": [{"name": n, "installed": False, "status": "N/A", "next_run": None} for n in expected],
-                "install_command": "Use cron / systemd timers on Linux/macOS",
-            }
-
-        tasks: list[dict[str, Any]] = []
-        installed_count = 0
-        for name in expected:
-            installed = False
-            status = "Not installed"
-            next_run: str | None = None
-            try:
-                proc = subprocess.run(
-                    ["schtasks", "/Query", "/TN", f"\\ReelsBot\\{name}", "/FO", "LIST"],
-                    capture_output=True,
-                    text=True,
-                    timeout=3,
-                    check=False,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                if proc.returncode == 0:
-                    installed = True
-                    installed_count += 1
-                    for line in proc.stdout.splitlines():
-                        if ":" not in line:
-                            continue
-                        k, v = line.split(":", 1)
-                        key = k.strip().lower()
-                        val = v.strip()
-                        if key == "status":
-                            status = val
-                        elif key == "next run time":
-                            next_run = val
-            except (OSError, subprocess.TimeoutExpired):
-                status = "Unknown"
-            tasks.append({"name": name, "installed": installed, "status": status, "next_run": next_run})
-
-        return {
-            "supported": True,
-            "installed_count": installed_count,
-            "total": len(expected),
-            "tasks": tasks,
-            "install_command": "powershell -ExecutionPolicy Bypass -File scripts\\install_tasks.ps1",
-        }
+        return schedule_status(self.settings.paths.root)

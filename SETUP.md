@@ -7,6 +7,8 @@ Everything here is free. **Never link a billing account or enable a paid tier an
 
 ---
 
+Keys, sign-ins and the schedule can also be done in Studio, under **Accounts & Keys** and **System & Safety**, instead of editing `.env` and running the commands below.
+
 ## P1: post to YouTube automatically
 
 ### 1. Install the tools

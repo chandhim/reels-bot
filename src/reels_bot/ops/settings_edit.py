@@ -27,7 +27,7 @@ class Setting:
     path: str
     group: str
     label: str
-    kind: str  # bool | int | float | choices | words | times
+    kind: str  # bool | int | float | text | choice | choices | words | times
     help: str = ""
     low: float | None = None
     high: float | None = None
@@ -45,9 +45,15 @@ SETTINGS: tuple[Setting, ...] = (
         "posts_per_day", "Posting", "Posts per day", "int", "2 a day starts after 14 days without a problem.", 1, 2
     ),
     Setting("slots", "Posting", "Posting times", "times", "24-hour times in the audience's time zone, like 08:30."),
+    Setting("produce_at", "Posting", "Start making videos at", "text", "This PC's time, like 01:00."),
     Setting("platforms.youtube.enabled", "Posting", "Post to YouTube", "bool"),
     Setting("platforms.instagram.enabled", "Posting", "Post to Instagram", "bool"),
     Setting("platforms.facebook.enabled", "Posting", "Post to Facebook", "bool"),
+    Setting("platforms.facebook.page_id", "Posting", "Facebook Page ID", "text"),
+    Setting(
+        "channel_hashtags", "Posting", "Hashtags on every video", "words", "Added after the tool and topic hashtags."
+    ),
+    Setting("link_in_bio_url", "Posting", "Link in bio", "text", "Added to every caption. Leave empty for none."),
     Setting("formats", "Production", "Video formats", "choices", options=tuple(FORMATS)),
     Setting(
         "voice.voices",
@@ -83,6 +89,7 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         5000,
     ),
+    Setting("alerts.channel", "Safety", "Send alerts to", "choice", options=("none", "telegram", "email")),
     Setting("killswitch.max_consecutive_failures", "Safety", "Failed uploads before posting pauses", "int", "", 1, 20),
     Setting("killswitch.views_drop_pct", "Safety", "Drop in views that pauses posting (%)", "int", "", 10, 100),
 )
@@ -103,6 +110,21 @@ def read_settings(config: AppConfig) -> list[dict[str, Any]]:
     return out
 
 
+def _clean_text(setting: Setting, value: Any) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(f"{setting.label}: must be text")
+    text = value.strip()
+    if any(c in text for c in "\"'[]{},\\\n\r") or " #" in text:
+        raise ConfigError(f"{setting.label}: quotes, commas and brackets are not allowed")
+    if setting.kind == "choice" and text not in setting.options:
+        raise ConfigError(f"{setting.label}: choose one of {', '.join(setting.options)}")
+    if setting.path == "produce_at" and not _TIME.match(text):
+        raise ConfigError(f"{setting.label}: {text or 'empty'} is not a time like 01:00")
+    if setting.path == "link_in_bio_url" and text and not text.startswith("https://"):
+        raise ConfigError(f"{setting.label}: must start with https://")
+    return text
+
+
 def _clean(setting: Setting, value: Any) -> Any:
     if setting.kind == "bool":
         if not isinstance(value, bool):
@@ -116,6 +138,8 @@ def _clean(setting: Setting, value: Any) -> Any:
         if not (setting.low or 0) <= value <= (setting.high or value):
             raise ConfigError(f"{setting.label}: must be between {setting.low:g} and {setting.high:g}")
         return int(value) if value == int(value) else float(value)
+    if setting.kind in ("text", "choice"):
+        return _clean_text(setting, value)
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ConfigError(f"{setting.label}: must be a list")
     items = list(dict.fromkeys(v.strip() for v in value if v.strip()))

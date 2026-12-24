@@ -16,9 +16,10 @@ from urllib.parse import parse_qs, urlparse
 from reels_bot.dashboard.controls import ControlRoutes
 from reels_bot.dashboard.data import DashboardData
 from reels_bot.dashboard.jobs import JobRunner
+from reels_bot.dashboard.setup import SetupRoutes
 
 UI_PATH = Path(__file__).resolve().parent / "ui.html"
-SCRIPTS = {f"/{name}": UI_PATH.with_name(name) for name in ("live.js", "controls.js")}
+SCRIPTS = {f"/{name}": UI_PATH.with_name(name) for name in ("live.js", "controls.js", "setup.js")}
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 PRODUCTION_COMMANDS = {"produce", "run-once"}
 _VIDEO_DETAIL_RE = re.compile(r"^/api/videos/(\d+)$")
@@ -43,6 +44,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.on_shutdown = on_shutdown
         self.jobs = jobs or JobRunner(data.settings.paths.root)
         self.controls = ControlRoutes(data, self.jobs)
+        self.setup = SetupRoutes(data)
         super().__init__(server_address, _DashboardHandler)
 
 
@@ -87,6 +89,13 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         if self._is_own_page():
             return False
         self._send_json({"ok": False, "error": "Request came from another site"}, status=HTTPStatus.FORBIDDEN)
+        return True
+
+    def _refuse_remote_setup(self, route: str) -> bool:
+        """Keys and sign-in stay on this computer, even when the dashboard is opened to the network."""
+        if not route.startswith("/api/setup") or self.client_address[0] in LOOPBACK:
+            return False
+        self._send_json({"ok": False, "error": "Setup only works on this computer"}, status=HTTPStatus.FORBIDDEN)
         return True
 
     def _read_json_body(self) -> dict[str, Any]:
@@ -184,7 +193,10 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 self._send_bytes(SCRIPTS[route].read_bytes(), "text/javascript; charset=utf-8")
                 return
 
-            if reply := self.server.controls.get(route):
+            if self._refuse_remote_setup(route):
+                return
+
+            if reply := self.server.controls.get(route) or self.server.setup.get(route):
                 self._send_json(*reply)
                 return
 
@@ -274,7 +286,10 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            if reply := self.server.controls.post(route, body):
+            if self._refuse_remote_setup(route):
+                return
+
+            if reply := self.server.controls.post(route, body) or self.server.setup.post(route, body):
                 self._send_json(*reply)
                 return
 

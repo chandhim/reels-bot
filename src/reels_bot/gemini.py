@@ -6,12 +6,13 @@ import json
 import re
 import time
 from collections.abc import Callable
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from reels_bot.http import MAX_RETRIES, backoff_delay, is_retryable
-from reels_bot.ops.log import external_call
+from reels_bot.ops.log import QuotaExceeded, external_call
 
 if TYPE_CHECKING:
     from reels_bot.db.repo import Repo
@@ -19,6 +20,18 @@ if TYPE_CHECKING:
 
 class LLMError(RuntimeError):
     pass
+
+
+class QuotaExhausted(LLMError, QuotaExceeded):
+    """The free tier's daily request limit is used up; nothing works again until it resets."""
+
+
+def is_daily_quota(exc: Any) -> bool:
+    """A 429 that names a per-day limit (per-minute limits clear on their own, so those are retried)."""
+    if int(getattr(exc, "code", 0) or 0) != HTTPStatus.TOO_MANY_REQUESTS:
+        return False
+    text = f"{getattr(exc, 'message', '')} {getattr(exc, 'details', '')}".lower()
+    return "perday" in text or "per day" in text
 
 
 def parse_json_text(text: str) -> Any:
@@ -60,6 +73,8 @@ class GeminiClient:
                     rec.status = 200
                     return result
             except errors.APIError as exc:
+                if is_daily_quota(exc):
+                    raise QuotaExhausted(f"Gemini {name}: daily free limit used up: {exc.message}") from exc
                 if not is_retryable(int(exc.code or 0)) or attempt >= MAX_RETRIES:
                     raise LLMError(f"Gemini {name} failed: {exc.code} {exc.message}") from exc
                 self.sleep(backoff_delay(attempt, base=4.0))
