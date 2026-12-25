@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from reels_bot.qa.checks import DISCLOSURE
@@ -41,6 +42,11 @@ def credit_line(credits: list[tuple[str, str]]) -> str:
     """'Stock video: Jane (Pexels), Bob (Pixabay)' from (creator, site) pairs (FR-BRL-3)."""
     parts = [f"{creator} ({SITE_NAMES.get(site, site.title())})" for creator, site in credits if creator]
     return "Stock video: " + ", ".join(parts) if parts else ""
+
+
+def mentions_video(text: str | None, video_id: int) -> bool:
+    """True when a post's text carries this video's link (FR-STAT-4). 16 must not match 160."""
+    return re.search(rf"utm_content={video_id}(?!\d)", text or "") is not None
 
 
 def youtube_title(title: str) -> str:

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from reels_bot.interfaces import PostMetrics, PublishError, PublishRequest, PublishResult, RemoteStatus
 from reels_bot.ops.log import external_call
 from reels_bot.ops.tokens import TokenStore
+from reels_bot.publish.common import mentions_video
 
 if TYPE_CHECKING:
     from reels_bot.db.repo import Repo
@@ -71,6 +72,7 @@ class YouTubeClient:
         self._creds: Any = None
 
     def _credentials(self) -> Any:
+        from google.auth.exceptions import TransportError
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
 
@@ -83,7 +85,10 @@ class YouTubeClient:
             try:
                 self._creds.refresh(Request())
             except Exception as exc:
-                raise PublishError(f"YouTube token refresh failed: {type(exc).__name__}", kind="account") from exc
+                offline = isinstance(exc, TransportError) or getattr(exc, "retryable", False)
+                raise PublishError(
+                    f"YouTube token refresh failed: {type(exc).__name__}", kind="temporary" if offline else "account"
+                ) from exc
             self.store.save(TOKEN_NAME, json.loads(self._creds.to_json()))
         return self._creds
 
@@ -150,7 +155,6 @@ class YouTubeClient:
 
     def find_existing(self, request: PublishRequest) -> PublishResult | None:
         """AT-2: find an upload of this video (its links carry utm_content=<video_id>) among recent uploads."""
-        marker = f"utm_content={request.video_id}"
         channels = self._wrap(
             "channels.list", lambda: self._yt().channels().list(part="contentDetails", mine=True).execute()
         )
@@ -164,7 +168,7 @@ class YouTubeClient:
         )
         for item in listing.get("items", []):
             snippet = item.get("snippet", {})
-            if marker in str(snippet.get("description", "")):
+            if mentions_video(snippet.get("description"), request.video_id):
                 vid = str(snippet["resourceId"]["videoId"])
                 return PublishResult(vid, f"https://youtube.com/shorts/{vid}")
         return None

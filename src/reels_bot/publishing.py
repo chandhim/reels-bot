@@ -20,7 +20,9 @@ from reels_bot.services import Services
 from reels_bot.stages import Producer
 
 RETRY_KINDS = {"temporary", "quota"}
+UNCLEAR_KINDS = {"temporary", "permanent"}  # the video may have arrived all the same
 MAX_PLATFORM_ATTEMPTS = 3
+ARRIVAL_WAIT_S = 15.0  # a new upload is not listed at once; looking too early would post it twice
 VERIFY_WINDOW_H = 48
 PROCESSING_POLLS = 12  # wait up to 3 minutes for a new upload to be processed
 PROCESSING_POLL_S = 15.0
@@ -104,34 +106,71 @@ class PublishService:
                 self.killswitch.pause("policy", f"{post.platform} {status.state} the upload: {status.reason}")
 
     # ------------------------------------------------------------ publishing
-    def _publish_with_retry(self, publisher: Publisher, request: PublishRequest) -> PublishResult:
-        """FR-PUB-YT-4: quota, 429 and 5xx retried with exponential backoff up to 3 times."""
+    def _publish_with_retry(self, publisher: Publisher, request: PublishRequest, look_first: bool) -> PublishResult:
+        """FR-PUB-YT-4: quota, 429, 5xx and dropped connections retried with exponential backoff up to 3 times.
+
+        An error does not prove the video never arrived, so every further try looks for it first (AT-2).
+        """
         attempt = 0
         while True:
             try:
-                return publisher.publish(request)
-            except PublishError as exc:
-                if exc.kind not in RETRY_KINDS or attempt >= MAX_RETRIES:
-                    raise
-                self.sleep(backoff_delay(attempt, base=5.0))
-                attempt += 1
+                found = self._look(publisher, request) if look_first else None
+                return found or publisher.publish(request)
+            except Exception as exc:
+                error = exc if isinstance(exc, PublishError) else self._unexpected(request, exc)
+                if error.kind not in RETRY_KINDS or attempt >= MAX_RETRIES:
+                    arrived = self._last_look(publisher, request) if error.kind in UNCLEAR_KINDS else None
+                    if arrived:
+                        return arrived
+                    raise error from exc
+            self.sleep(backoff_delay(attempt, base=5.0))
+            attempt += 1
+            look_first = True
+
+    @staticmethod
+    def _unexpected(request: PublishRequest, exc: Exception) -> PublishError:
+        """Mostly a dropped connection. It must count as a failed try, or this video would block the queue."""
+        log_event(
+            "publish_error", logging.WARNING, video_id=request.video_id, error=f"{type(exc).__name__}: {exc}"[:300]
+        )
+        return PublishError(f"upload interrupted: {type(exc).__name__}", kind="temporary")
+
+    def _last_look(self, publisher: Publisher, request: PublishRequest) -> PublishResult | None:
+        """Before giving up: a video that is live must not be recorded as failed."""
+        try:
+            return self._look(publisher, request)
+        except Exception as exc:
+            log_event("last_look_failed", logging.WARNING, video_id=request.video_id, error=type(exc).__name__)
+            return None
+
+    def _look(self, publisher: Publisher, request: PublishRequest) -> PublishResult | None:
+        """This video on the platform. One that belongs to another post is not it, whatever number it carries."""
+        self.sleep(ARRIVAL_WAIT_S)
+        found = publisher.find_existing(request)
+        if found is None:
+            return None
+        posts = self.repo.recent_posts(1_000_000, platform=publisher.platform)
+        if any(p.remote_id == found.remote_id and p.video_id != request.video_id for p in posts):
+            return None
+        log_event("publish_found_existing", video_id=request.video_id, url=found.url)
+        return found
 
     def publish_to(self, video: Video, platform: str, publisher: Publisher) -> str:
         """Upload once per (video, platform). Returns posted | failed | skipped."""
         post = self.repo.get_post(video.id, platform)
         if post is not None and post.status == "posted":
             return "posted"  # FR-PUB-YT-3: never upload the same render twice
-        request = self.request_for(video, platform)
-        if post is not None and post.status == "uploading":
-            # An earlier run stopped mid-upload: look before uploading again (AT-2).
-            found = publisher.find_existing(request)
-            if found is not None:
-                self._mark_posted(video, platform, found)
-                return "posted"
         attempts = (post.attempts if post else 0) + 1
+        try:
+            request = self.request_for(video, platform)
+        except Exception as exc:  # its files or script are damaged; it must not hold up the queue
+            log_event("publish_not_ready", logging.ERROR, video_id=video.id, error=f"{type(exc).__name__}: {exc}"[:300])
+            error = f"not ready to post: {type(exc).__name__}"
+            self.repo.upsert_post(video.id, platform, status="failed", attempts=attempts, error=error)
+            return "failed"
         self.repo.upsert_post(video.id, platform, status="uploading", attempts=attempts, error=None)
         try:
-            result = self._publish_with_retry(publisher, request)
+            result = self._publish_with_retry(publisher, request, look_first=post is not None)
         except PublishError as exc:
             status = "skipped" if exc.kind == "limit" else "failed"
             self.repo.upsert_post(video.id, platform, status=status, error=f"{exc.kind}: {exc}"[:1000])

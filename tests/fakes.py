@@ -28,6 +28,7 @@ from reels_bot.interfaces import (
     Stop,
     Word,
 )
+from reels_bot.publish.common import mentions_video
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -383,9 +384,8 @@ class FakePublisher:
         return self.remote_status
 
     def find_existing(self, request: PublishRequest) -> PublishResult | None:
-        marker = f"utm_content={request.video_id}"
         for i, up in enumerate(self.uploads, start=1):
-            if marker in up.description:
+            if mentions_video(up.description, request.video_id):
                 remote = f"{self.platform}-{i}"
                 return PublishResult(remote, f"https://{self.platform}.example/{remote}")
         return None
