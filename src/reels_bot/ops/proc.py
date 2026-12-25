@@ -12,6 +12,9 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _STILL_ACTIVE = 259
 _ERROR_ACCESS_DENIED = 5
 KILL_TIMEOUT_S = 15
+# Pass as creationflags to every helper program. The Studio has no console, so without it Windows opens a visible
+# window per program, and closing that window kills the program halfway (FFmpeg: "received signal 15").
+NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def pid_alive(pid: int) -> bool:
@@ -51,7 +54,7 @@ def kill_pid_tree(pid: int) -> None:
                 capture_output=True,
                 timeout=KILL_TIMEOUT_S,
                 check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                creationflags=NO_WINDOW,
             )
     else:
         with contextlib.suppress(OSError):

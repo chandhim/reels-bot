@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from reels_bot.interfaces import Word
+from reels_bot.ops.proc import NO_WINDOW
 
 SAMPLE_RATE = 16_000
 
@@ -34,7 +35,7 @@ def decode_audio(audio: Path) -> Any:
         str(SAMPLE_RATE),
         "-",
     ]
-    out = subprocess.run(cmd, capture_output=True, check=True, timeout=300).stdout
+    out = subprocess.run(cmd, capture_output=True, check=True, timeout=300, creationflags=NO_WINDOW).stdout
     return np.frombuffer(out, dtype=np.int16).astype(np.float32) / 32768.0
 
 

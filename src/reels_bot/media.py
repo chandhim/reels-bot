@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from reels_bot.interfaces import ProbeInfo
+from reels_bot.ops.proc import NO_WINDOW
 
 FPS = 30
 WIDTH, HEIGHT = 1080, 1920
@@ -25,7 +26,9 @@ class MediaError(RuntimeError):
 
 def _run(args: list[str], timeout: int = FFMPEG_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout, check=False, creationflags=NO_WINDOW
+        )
     except FileNotFoundError as exc:
         raise MediaError(f"{args[0]} is not installed or not on PATH") from exc
     if result.returncode != 0:
