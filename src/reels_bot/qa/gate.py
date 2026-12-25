@@ -46,6 +46,7 @@ def decide(scores: dict[str, float], min_avg: float, min_single: float) -> bool:
 ACTION_FACTS = {
     "demo": "a video on the page plays",
     "tap": "the cursor clicks a control on the page",
+    "picture": "the product's own picture is shown large while the view moves across it",
     "point": "the cursor points at a part of the text",
     "type": "a value is typed into an input on the product's site",
     "result": "the cursor points at what the page shows after that input",

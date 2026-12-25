@@ -9,7 +9,7 @@ from typing import Any
 from reels_bot.interfaces import LLM
 from reels_bot.script import prompts
 
-PAGE_CHARS = 8000
+MAX_PAGE_CHARS = 30_000  # three tools' pages at full length: a shorter cut calls true claims unsupported
 
 FACT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -46,7 +46,7 @@ def split_sentences(text: str) -> list[str]:
 
 def check_facts(llm: LLM, model: str, page_text: str, sentences: list[str]) -> list[FactResult]:
     numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(sentences))
-    prompt = prompts.render("factcheck", page_text=page_text[:PAGE_CHARS], sentences=numbered)
+    prompt = prompts.render("factcheck", page_text=page_text[:MAX_PAGE_CHARS], sentences=numbered)
     raw = llm.generate_json(model, prompt, FACT_SCHEMA)
     by_index = {int(r.get("index", -1)): r for r in (raw.get("results") or []) if isinstance(r, dict)}
     results = []

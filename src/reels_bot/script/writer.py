@@ -19,6 +19,7 @@ MIN_TOOL_WORDS = 16  # spoken while the input is typed and the result shown
 MAX_WORDS = 130
 MAX_THUMBNAIL_WORDS = 6
 MAX_CLOSING_SHARE = 0.4  # the rest of the video shows the product; QA needs at least half
+MAX_LISTED_NAME_WORDS = 3  # longer idea names are news headlines
 MAX_RETRIES = 2  # FR-SCR-5: first try + 2 retries
 
 
@@ -187,10 +188,24 @@ class ToolPage:
     domain: str
     page_text: str
     trial: ToolTrial | None = None
+    title: str = ""  # the browser tab's title, often the only place a product's name is written
 
     def facts(self) -> str:
         """Everything a script may claim."""
-        return f"{self.trial.facts()}\n\n{self.page_text}" if self.trial else self.page_text
+        title = f"Page title: {self.title}" if self.title else ""
+        return "\n\n".join(part for part in (title, self.trial.facts() if self.trial else "", self.page_text) if part)
+
+    def label(self) -> str:
+        """How the prompt names the tool."""
+        return f"{self.name} (page title: {self.title})" if self.title else self.name
+
+    def has_name(self, product: str) -> bool:
+        """Whether this is what the product calls itself. A listing's short name counts; its headline does not."""
+        name = _letters(product)
+        if not name:
+            return False
+        listed = len(self.name.split()) <= MAX_LISTED_NAME_WORDS and name == _letters(self.name)
+        return listed or name in _letters(f"{self.page_text} {self.domain} {self.title}")
 
 
 class ScriptRejected(RuntimeError):
@@ -263,8 +278,7 @@ def product_problems(script: Script, tools: list[ToolPage]) -> list[str]:
     if closing > MAX_CLOSING_SHARE * word_count(script.narration_text()):
         problems.append(f"the product introductions and cta are {closing} words, too long; shorten each summary")
     for product, tool in zip(script.products, tools, strict=True):
-        name = _letters(product.name)
-        if not name or name not in _letters(f"{tool.page_text} {tool.domain}"):
+        if not tool.has_name(product.name):
             problems.append(f"product name {product.name!r} is not on the page; use the name the page itself uses")
     return problems
 
@@ -280,7 +294,7 @@ def page_text_for_prompt(tools: list[ToolPage]) -> str:
         return tools[0].page_text[:MAX_PAGE_CHARS]
     share = MAX_PAGE_CHARS // len(tools)
     return "\n\n".join(
-        f"=== TOOL {i} (tool_index {i}): {t.name} - {t.url} ===\n{t.page_text[:share]}" for i, t in enumerate(tools)
+        f"=== TOOL {i} (tool_index {i}): {t.label()} - {t.url} ===\n{t.page_text[:share]}" for i, t in enumerate(tools)
     )
 
 
@@ -326,7 +340,7 @@ class ScriptWriter:
             feedback_block += f"\nA reviewer rejected the last version. Fix these problems:\n{feedback}\n"
         if problems:
             feedback_block += "\nYour previous answer was invalid:\n" + "\n".join(f"- {p}" for p in problems) + "\n"
-        tool_names = ", ".join(f"{i}: {t.name}" for i, t in enumerate(tools))
+        tool_names = ", ".join(f"{i}: {t.label()}" for i, t in enumerate(tools))
         fmt_info = FORMATS[fmt]
         cta_extra = " Mention that the link is in the description." if has_affiliate else ""
         return prompts.render(

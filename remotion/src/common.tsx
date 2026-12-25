@@ -22,7 +22,11 @@ const HOOK_CARD_TOP = 690;
 const POINT_CARD_TOP = 340;
 const OUTRO_CARD_TOP = 1010;
 const CARD_BOTTOM = 1870;
-const SPLIT = {top: 330, height: 440, gap: 24};
+// The tool being talked about gets the big window. The captions run through the gap, so they cover neither page.
+const SPLIT = [
+  {top: 330, height: 890},
+  {top: 1384, height: CARD_BOTTOM - 1384},
+];
 const MUSIC_FADE_S = 1;
 const HOOK_FITS = 44; // letters that fit at full size
 
@@ -169,12 +173,13 @@ const ShotView: React.FC<{shot: Shot; theme: Theme; tools: Tool[]; hook: Caption
     );
   }
   if (shot.kind === 'split') {
+    const main = shot.active_layer ?? 0;
     return (
       <>
         {shot.layers.slice(0, 2).map((layer, i) => (
           <BrowserCard
             key={i} {...CARD} layer={layer} theme={theme} domain={domainOf(shot, i, tools)}
-            top={SPLIT.top + i * (SPLIT.height + SPLIT.gap)} height={SPLIT.height} centerY={0.36}
+            {...SPLIT[i === main ? 0 : 1]} centerY={0.36}
             outlined={shot.active_layer === i}
             opacity={shot.active_layer === null || shot.active_layer === i ? 1 : 0.6}
           />

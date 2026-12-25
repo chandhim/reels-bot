@@ -156,6 +156,28 @@ FIND_TEXT_JS = """
 }
 """
 
+# Chat bubbles and notice bars float over the lower half of the page, some only after a while. They are only made
+# invisible: nothing is pressed or agreed to.
+CLEAR_VIEW_JS = """
+() => {
+  const W = window.innerWidth, H = window.innerHeight;
+  const clear = () => {
+    for (const x of [0.08, 0.5, 0.92]) for (const y of [0.7, 0.85, 0.93, 0.98]) {
+      for (const hit of document.elementsFromPoint(W * x, H * y)) {
+        for (let e = hit; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+          if (getComputedStyle(e).position !== 'fixed') continue;
+          const r = e.getBoundingClientRect();
+          if (r.top > H * 0.5) e.style.setProperty('visibility', 'hidden', 'important');
+          break;
+        }
+      }
+    }
+  };
+  clear();
+  setInterval(clear, 700);
+}
+"""
+
 # Pages load pictures and fade sections in only when they are reached; visit everything once before filming.
 WARM_UP_JS = """
 async () => {
@@ -210,6 +232,7 @@ def _prepare(page: Any) -> None:
     page.add_style_tag(content=HIDE_CSS)
     page.evaluate(WARM_UP_JS)
     page.wait_for_timeout(800)
+    page.evaluate(CLEAR_VIEW_JS)
 
 
 def open_tool(page: Any, url: str, timeout_ms: int = NAV_TIMEOUT_MS) -> None:

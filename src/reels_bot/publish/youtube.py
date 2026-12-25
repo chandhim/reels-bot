@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -58,6 +59,13 @@ def classify_google_error(status: int, content: bytes | str) -> str:
     if status == 401 or reasons & _ACCOUNT_REASONS:
         return "account"
     return "permanent"
+
+
+def _analytics_start(published_at: str) -> str:
+    """The day before publishing: Analytics counts days in Pacific time, which is behind the UTC publish date."""
+    if not published_at:
+        return "2020-01-01"
+    return (date.fromisoformat(published_at[:10]) - timedelta(days=1)).isoformat()
 
 
 class YouTubeClient:
@@ -203,22 +211,20 @@ class YouTubeClient:
         if not items:
             return PostMetrics()
         stats = items[0].get("statistics", {})
-        published = str(items[0].get("snippet", {}).get("publishedAt", ""))[:10]
+        start = _analytics_start(str(items[0].get("snippet", {}).get("publishedAt", "")))
         avg_pct: float | None = None
         try:
             if self._analytics is None:
                 self._analytics = build(
                     "youtubeAnalytics", "v2", credentials=self._credentials(), cache_discovery=False
                 )
-            from datetime import UTC, datetime
-
             report = self._wrap(
                 "analytics.reports.query",
                 lambda: (
                     self._analytics.reports()
                     .query(
                         ids="channel==MINE",
-                        startDate=published or "2020-01-01",
+                        startDate=start,
                         endDate=datetime.now(UTC).strftime("%Y-%m-%d"),
                         metrics="averageViewPercentage",
                         filters=f"video=={remote_id}",

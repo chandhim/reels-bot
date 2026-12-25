@@ -390,3 +390,50 @@ def test_the_demo_plays_forward_instead_of_jumping(site: Site, tmp_path: Path) -
     )
     _film(site, _demo_page(tmp_path) + count, tmp_path / "out", intro_s=4.0)
     assert len([path for path in site.asked if "/seek-" in path]) <= 4, "a jump for every frame takes minutes"
+
+
+def _picture(width: int, alt: str = "The editor") -> str:
+    svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{width * 9 // 16}'>"
+    svg += "<rect width='100%' height='100%' fill='rgb(0,160,0)'/></svg>"
+    src = base64.b64encode(svg.encode()).decode()
+    return f"<h2>Pick a style</h2><img alt='{alt}' style='width:460px' src='data:image/svg+xml;base64,{src}'>"
+
+
+def test_the_products_own_screenshot_is_shown_large(site: Site, tmp_path: Path) -> None:
+    result = _film(site, _picture(1600) + "<div style='height:1500px'></div>", tmp_path, LONG_STOP, intro_s=0.5)
+    shown = [e for e in result.events if e.kind == "picture"]
+    assert len(shown) == 1, "each picture is used once"
+    red, green, blue = _pixel(tmp_path / "recording.mp4", shown[0].start_s + 1.0, 540, 400)
+    assert green > 130 and red < 60 and blue < 60
+    after = _pixel(tmp_path / "recording.mp4", result.duration_s - 0.2, 20, 1800)
+    assert min(after) > 200, "the page is uncovered again"
+
+
+@pytest.mark.parametrize("body", [_picture(400), _picture(1600, "Company logo")], ids=["too small", "decoration"])
+def test_pictures_that_show_nothing_are_not_enlarged(site: Site, tmp_path: Path, body: str) -> None:
+    result = _film(site, body + "<div style='height:1500px'></div>", tmp_path, STOP, intro_s=0.5)
+    assert "picture" not in [e.kind for e in result.events]
+
+
+def test_floating_chat_bubbles_are_hidden_but_the_page_header_stays(site: Site, tmp_path: Path) -> None:
+    bubble = "<div style='position:fixed;right:10px;bottom:10px;width:90px;height:90px;background:rgb(200,0,0)'></div>"
+    header = "<div style='position:fixed;left:0;top:0;width:100%;height:50px;background:rgb(0,0,200)'></div>"
+    _film(site, bubble + header + PLAIN, tmp_path, STOP, intro_s=1.0)
+    assert min(_pixel(tmp_path / "recording.mp4", 0.5, 970, 1810)) > 200, "the bubble is gone"
+    assert _pixel(tmp_path / "recording.mp4", 0.5, 540, 50)[2] > 150, "the header belongs to the page"
+
+
+FORM = """
+<form action='/buy' method='post'><h2>Pick a style</h2>
+  <button type='button' aria-pressed='false'
+    onclick="document.body.style.background='rgb(0,0,255)'">Movie style</button>
+  <button aria-pressed='false' onclick="document.body.style.background='rgb(255,0,0)'">Classic style</button>
+</form><div style='height:1500px'></div>
+"""
+
+
+def test_a_forms_own_switch_is_used_but_never_a_button_that_sends_it(site: Site, tmp_path: Path) -> None:
+    result = _film(site, FORM, tmp_path, STOP, intro_s=0.5)
+    assert "tap" in [e.kind for e in result.events]
+    red, _, blue = _pixel(tmp_path / "recording.mp4", result.duration_s - 0.2, 900, 1500)
+    assert blue > 150 and red < 100, "only the switch was pressed"

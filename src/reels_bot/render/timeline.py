@@ -14,6 +14,7 @@ from reels_bot.voice.tts import SegmentTiming
 MIN_HOOK_S = 3.0
 TAIL_S = 0.6
 MIN_PLAYBACK_RATE = 0.5
+CLOSE_UP_LEAD_S = 1.0  # the camera starts going in on a result up to this long before it is pointed at
 MIN_SEEN_S = 0.3  # anything shorter cannot be made out
 
 
@@ -96,10 +97,38 @@ def _layer(rec: RecordingInfo, point_index: int | None, seconds: float) -> Layer
         start, end = 0.0, min((p.start_s for p in rec.points), default=rec.duration_s)
     else:
         start, end = window.start_s, window.end_s
+    return _footage(rec, start, end, seconds)
+
+
+def _footage(rec: RecordingInfo, start: float, end: float, seconds: float) -> Layer:
     available = max(0.0, min(end, rec.duration_s) - start)
     rate = round(max(MIN_PLAYBACK_RATE, min(1.0, available / seconds) if seconds > 0 else 1.0), 3)
     focus = [replace(f, at_s=round((f.at_s - start) / rate, 3)) for f in rec.focus if start <= f.at_s < end]
     return Layer(rec.src, round(start, 3), rate, focus)
+
+
+def _opening(rec: RecordingInfo, seconds: float) -> Layer:
+    """Show the tool's result first when there is one, so the first second is not a homepage standing still."""
+    result = next((e for e in rec.events or [] if e.kind == "result"), None)
+    point = result and next((p for p in rec.points if p.start_s <= result.start_s < p.end_s), None)
+    if not result or not point:
+        return _layer(rec, None, seconds)
+    leads = [f.at_s for f in rec.focus if f.zoom > 1 and 0 <= result.start_s - f.at_s <= CLOSE_UP_LEAD_S]
+    start = max(leads, default=result.start_s)
+    if point.end_s - start < seconds * MIN_PLAYBACK_RATE:  # over before the opening line is
+        return _layer(rec, None, seconds)
+    return _footage(rec, start, point.end_s, seconds)
+
+
+def _ending(rec: RecordingInfo, seconds: float) -> Layer:
+    """Show the best moment again: the few seconds at the top of the page are too short to fill the ending."""
+    for kind in ("result", "picture", "tap"):
+        for event in (e for e in rec.events or [] if e.kind == kind):
+            point = next((p for p in rec.points if p.start_s <= event.start_s < p.end_s), None)
+            if point and point.end_s - event.start_s >= seconds * MIN_PLAYBACK_RATE:
+                return _footage(rec, event.start_s, point.end_s, seconds)
+    longest = max(rec.points, key=lambda p: p.end_s - p.start_s, default=None)
+    return _layer(rec, longest.index if longest else None, seconds)
 
 
 def build_timeline(
@@ -120,7 +149,7 @@ def build_timeline(
     hook_end = max(MIN_HOOK_S, segments[0].end_s + 0.1)
     cta_start = segments[4].start_s
     shots: list[Shot] = []
-    opening = _layer(recordings[0], None, hook_end)
+    opening = _opening(recordings[0], hook_end)
     shots.append(Shot("recording", 0.0, hook_end, [opening], text=hook_text, backdrop=broll[0] if broll else None))
 
     by_tool = {r.tool_index: r for r in recordings}
@@ -150,7 +179,7 @@ def build_timeline(
             )
 
     # The product stays in view while it is introduced; with several tools their cards need the room.
-    ending = [_layer(recordings[0], None, total - cta_start)] if len(recordings) == 1 else []
+    ending = [_ending(recordings[0], total - cta_start)] if len(recordings) == 1 else []
     shots.append(Shot("outro", cta_start, total, ending, text=cta_text, backdrop=broll[-1] if broll else None))
     covers = [asdict(Layer(r.src, 0.0)) for r in sorted(recordings, key=lambda r: r.tool_index)]
     return Timeline(round(total, 3), shots, covers)

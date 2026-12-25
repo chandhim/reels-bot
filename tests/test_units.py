@@ -234,6 +234,16 @@ def test_ideas_dedupe_and_filters(env: Env) -> None:
     assert {r.idea_id for r in ranked} == {stored[0].id, stored[3].id}
 
 
+def test_a_tool_that_can_be_filmed_in_use_beats_a_newer_one_that_cannot(env: Env) -> None:
+    env.llm.idea_overrides = {
+        "Tool 0": {"novelty": 9, "demo": 3, "appeal": 9},  # an app to download: only its homepage can be filmed
+        "Tool 1": {"novelty": 6, "demo": 9, "appeal": 5},
+    }
+    svc = IdeaService(env.repo, env.config, env.llm, env.pages)
+    stored = svc.store(candidates(2))
+    assert svc.rank(stored)[0].idea_id == next(i.id for i in stored if i.name == "Tool 1")
+
+
 def test_domain_cooldown(env: Env) -> None:
     idea = env.repo.add_idea(
         name="Old",

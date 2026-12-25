@@ -13,7 +13,7 @@ from reels_bot.interfaces import Action, Focus
 from reels_bot.ops.log import log_event
 from reels_bot.record.camera import FPS, HOLD_TICKS, CameraError, PageCamera
 
-DEMO, TAP, POINT = "demo", "tap", "point"
+DEMO, TAP, POINT, PICTURE = "demo", "tap", "point", "picture"
 MOVE_S = 0.55  # the cursor's way to the next thing
 LOOK_S = 1.1  # time to see what a tap or a pointer shows
 MIN_DEMO_S = 1.5
@@ -32,6 +32,9 @@ CLOSE_UP_MARGIN_PX = 30
 SLOW_PUSH = 1.035  # the render goes in this much on top (remotion/src/footage.tsx)
 CAPTIONS_FROM = 0.45  # captions cover the page below this part of the screen
 TAP_CLOSE_UP_S = 0.6  # then the camera pulls back to show what the tap changed
+MIN_PICTURE_S, MAX_PICTURE_S = 2.0, 5.0
+PICTURE_ZOOM = 1.35  # how far the view goes in while it crosses the picture
+SECTION_SCREENS, OPENING_SCREENS = 0.9, 3.0  # how far away a picture may be, in screens
 OFF_SCREEN = [-99, -99]
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -119,6 +122,66 @@ DEMO_PLACE_JS = """
 }
 """
 
+# The product's own screenshot nearest to the section, big enough to stay sharp when enlarged; each is used once.
+# It is laid over the page, clear of the captions, because on a phone-sized page its text is too small to read.
+FIND_PICTURE_JS = """
+async ([narration, screens]) => {
+  const H = window.innerHeight, target = document.querySelector('[data-reels-bot-target]');
+  const from = target ? target.getBoundingClientRect().top : 0;
+  const words = (s) => (s || '').toLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter((w) => w.length > 3);
+  const spoken = words(narration), found = [];
+  const decoration = /logo|avatar|icon|badge|portrait|headshot|team|photo|unsplash|pexels/i;
+  for (const e of document.querySelectorAll('img')) {
+    const r = e.getBoundingClientRect(), shape = e.naturalWidth / (e.naturalHeight || 1);
+    if (!e.complete || shape < 1.15 || shape > 2.6) continue;
+    if (r.width < 220 || r.height < 100 || !e.checkVisibility({opacityProperty: true})) continue;
+    if (e.hasAttribute('data-reels-bot-shown') || e.closest('nav, footer, [role=dialog]')) continue;
+    if (decoration.test(`${e.alt} ${e.currentSrc.slice(0, 300)}`)) continue;
+    const away = Math.abs(r.top - from) / H;
+    if (away > screens) continue;
+    found.push({e, away, shape, hits: words(e.alt).filter((w) => spoken.includes(w)).length});
+  }
+  found.sort((a, b) => b.hits - a.hits || a.away - b.away);
+  let best = null, img = null;
+  for (const f of found.slice(0, 4)) {
+    const full = new Image();  // the page's own copy reports a smaller size when it comes in several resolutions
+    full.src = f.e.currentSrc;
+    const loaded = full.decode().then(() => true, () => false);
+    const ready = await Promise.race([loaded, new Promise((r) => setTimeout(() => r(false), 3000))]);
+    if (ready && full.naturalWidth >= 1000) { best = f; img = full; break; }
+  }
+  if (!best) return false;
+  const {e, shape} = best;
+  e.setAttribute('data-reels-bot-shown', '1');
+  const box = document.createElement('div');
+  const width = window.innerWidth * 0.94, height = H * 0.38;
+  box.id = 'reels-bot-picture';
+  Object.assign(box.style, {
+    position: 'fixed', left: '3%', top: '6%', width: width + 'px', height: height + 'px', overflow: 'hidden',
+    borderRadius: '14px', background: '#fff', zIndex: 2147483645, pointerEvents: 'none',
+    boxShadow: '0 12px 40px rgba(0,0,0,.5), 0 0 0 9999px rgba(10,12,18,.6)',
+  });
+  const base = Math.max(width, height * shape);
+  box.dataset.width = base; box.dataset.height = base / shape;
+  Object.assign(img.style, {position: 'absolute', maxWidth: 'none', maxHeight: 'none', margin: 0});
+  box.appendChild(img);
+  document.documentElement.appendChild(box);
+  return true;
+}
+"""
+PLACE_PICTURE_JS = """
+([across, zoom]) => {
+  const box = document.getElementById('reels-bot-picture');
+  if (!box) return;
+  const w = box.dataset.width * zoom, h = box.dataset.height * zoom, img = box.firstChild;
+  Object.assign(img.style, {
+    width: w + 'px', height: h + 'px',
+    left: (box.clientWidth - w) * across + 'px', top: (box.clientHeight - h) * across * 0.6 + 'px',
+  });
+}
+"""
+DROP_PICTURE_JS = "() => document.getElementById('reels-bot-picture')?.remove()"
+
 # Tabs, closed accordions and toggles near the section. Never forms, links, menus, or anything that sounds like
 # an account, a purchase or a deletion.
 FIND_CONTROLS_JS = """
@@ -155,7 +218,9 @@ FIND_CONTROLS_JS = """
       const link = e.closest('a[href]') || e.querySelector('a[href]');
       if (r.width < 20 || r.height < 10 || r.left < 0 || r.right > window.innerWidth || !e.checkVisibility()) continue;
       if (e.disabled || !label || risky.test(label) || link || site) continue;
-      if (e.closest('nav, footer, form, dialog, [role=dialog], [aria-modal=true]')) continue;
+      if (e.closest('nav, footer, dialog, [role=dialog], [aria-modal=true]')) continue;
+      // Any other button inside a form might send it.
+      if (e.closest('form') && (kind === 'fold' || e.getAttribute('type') !== 'button')) continue;
       if (e.hasAttribute('aria-haspopup') && e.getAttribute('aria-haspopup') !== 'false') continue;
       const away = Math.abs(r.top - from);
       if (away > H * 0.9) continue;
@@ -337,7 +402,7 @@ class Operator:
         """The first shot: the top of the page, then straight to the demo when there is one."""
         end = self.camera.now + seconds
         self.camera.hold(min(seconds, LOOK_S * 0.7))
-        self._try(lambda: self._play_demo(end))
+        self._try(lambda: self._play_demo(end) or self._show_picture("", end, OPENING_SCREENS))
         self.camera.hold(self._left(end))
 
     def act(self, narration: str, end: float) -> None:
@@ -383,6 +448,7 @@ class Operator:
             return
         if self._play_demo(end):
             return
+        self._show_picture(narration, end, SECTION_SCREENS)
         self._visit(FIND_ITEMS_JS, narration, end, POINT)
 
     def _left(self, end: float) -> float:
@@ -415,6 +481,25 @@ class Operator:
             self.camera.shoot(HOLD_TICKS)
             self._demo_at += HOLD_TICKS / FPS
         self._log(DEMO, started)
+        return True
+
+    def _show_picture(self, narration: str, end: float, screens: float) -> bool:
+        """Move across the product's own screenshot, large enough to read."""
+        seconds = min(MAX_PICTURE_S, self._left(end))
+        if seconds < MIN_PICTURE_S or not self.page.evaluate(FIND_PICTURE_JS, [narration, screens]):
+            return False
+        try:
+            self._hide_cursor()
+            started = self.camera.now
+
+            def place(at: tuple[float, float]) -> None:
+                self.page.evaluate(PLACE_PICTURE_JS, list(at))
+
+            place((0.0, 1.0))
+            self.camera.move((0.0, 1.0), (1.0, PICTURE_ZOOM), seconds, place)
+            self._log(PICTURE, started)
+        finally:
+            self.page.evaluate(DROP_PICTURE_JS)
         return True
 
     def _visit(self, find_js: str, narration: str, end: float, kind: str) -> int:

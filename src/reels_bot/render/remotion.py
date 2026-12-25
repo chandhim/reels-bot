@@ -26,6 +26,7 @@ MUSIC_LUFS = -16.0  # every track is brought to the voice's own level first
 MUSIC_VOLUME = 0.16  # then played about 16 dB under it (FR-RND-5)
 THUMBNAIL = "Thumbnail"  # Remotion composition id
 RENDER_TIMEOUT_S = 1200
+LOAD_TIMEOUT_MS = 120_000  # one frame's footage; Remotion's own 30 s is too short while the computer is busy
 # FR-RND-4: captions never in the bottom 20% or the right 15%.
 SAFE_ZONE = {"bottomPct": 20, "rightPct": 15, "captionTopPct": 65, "captionLeftPct": 6}
 
@@ -128,6 +129,7 @@ class RemotionRenderer:
             f"--props={props_path.resolve()}",
             f"--public-dir={props_path.parent.resolve()}",
             *options,
+            f"--timeout={LOAD_TIMEOUT_MS}",
             "--log=info",
         ]
         proc = subprocess.Popen(

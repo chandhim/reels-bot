@@ -81,7 +81,7 @@ def test_retry_goes_back_further_when_files_were_cleaned_up(env: Env) -> None:
 
 def test_video_rejected_by_the_judge_explains_itself_and_gets_a_new_script(env: Env) -> None:
     _one_idea(env)
-    env.llm.judge_queue = [LOW_SCORE, LOW_SCORE]
+    env.llm.judge_queue = [LOW_SCORE]
     rejected = env.app().produce(count=1)[-1]
     assert rejected.state == VideoState.REJECTED.value
     assert "blank gray area" in (rejected.reject_reason or "")

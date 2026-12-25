@@ -13,10 +13,10 @@ Rules:
 1. Every claim must be found in the PAGE TEXT. Do not add facts, numbers, users, awards or comparisons that are not there.
 2. Write numbers and units as digits, exactly as the page does (480p, 45 seconds, 20%); never spell them out. Do not mention any price unless that exact price appears in the PAGE TEXT.
 3. Never use these words or phrases: {{banned_words}}.
-4. "hook": 6 to 10 words (12 is the hard limit, count them), a plain, curiosity-driven opening line.
+4. "hook": 6 to 10 words (12 is the hard limit, count them), the first thing a stranger hears, so make them want the answer. Open with the viewer's own problem as a sharp question, or with the most surprising result or number the page shows. Never announce the video ("Three new AI tools", "Comparing two tools", "See how to") and never open with the product's name.
 5. "points": exactly 3, each about a DIFFERENT section of the page, in the order the sections appear on it. Prefer sections that show the product being used (a demo, example, feature, tabs or steps); use pricing, plans, FAQ or company sections only when the page has too few of those. For each:
    - "on_screen_text": 2 to 5 words, starting with a verb, that make sense with the sound off.
-   - "narration": one or two plain sentences about what the viewer is looking at in that section, with a specific detail from it.
+   - "narration": one or two plain sentences about what the viewer is looking at in that section, with a specific detail from it. Say what the tool does for the viewer; do not mention what it does not use or have.
    - "scroll_target": the heading of the section this narration describes, or a short phrase in it. It is shown on screen while the narration plays, so the two must match. A heading or short phrase (3-8 words) COPIED EXACTLY, character for character, from the PAGE TEXT, so a browser can find it and scroll to it.
 6. "cta": one short sentence asking viewers to follow for a new AI tool every day.{{cta_extra}}
 7. Total spoken words in hook + all point narrations + product introductions + cta must be between 75 and 130. Aim for about 105: roughly 23 to 27 words of narration per point, or 20 to 23 when there are several tools.

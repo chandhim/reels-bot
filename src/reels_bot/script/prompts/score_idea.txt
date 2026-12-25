@@ -12,7 +12,10 @@ Return JSON with these fields:
 - "category": one short lowercase word for the tool's main domain, for example "productivity", "coding", "design", "writing", "video", "audio", "research", "finance", "health", "kids", "adult", "gambling", "crypto".
 - "blocked": true if the tool is mainly about any of: {{blocked_categories}}. Otherwise false.
 - "novelty": 1-10, how new and surprising the tool is.
-- "demo": 1-10, how well the tool can be shown by scrolling its homepage on screen.
+- "demo": 1-10, how well real use of the tool can be filmed in a web browser, without an account or a download:
+  8-10: a page of the site is itself the working tool, such as a calculator, generator, editor or checker, and shows a result for simple input;
+  5-7: the page plays the product's own demo videos, or has interactive examples to click through;
+  1-4: there is only text and pictures to scroll past, for example an app to download, an API, a tool behind a login, an article or a dashboard of news.
 - "appeal": 1-10, how many ordinary people would care.
 - "suggested_format": the video format the idea suits best, one of: {{formats}}.
 - "reason": one short sentence.

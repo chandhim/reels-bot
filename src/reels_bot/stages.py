@@ -52,7 +52,9 @@ CAPTIONS_SHARE = 0.1  # part of the render stage spent timing captions
 WORDS_PER_S = 2.7  # the voices speak 2.8 to 3.1 words a second
 FILM_MARGIN_S = 0.8
 MIN_TOOL_S = 7.0  # to type into a tool and read its result
+MAX_TITLE_CHARS = 120
 HELP_LINK_TRIES = 2  # documentation links opened to find one that works
+SCOUTED_IDEAS = 6  # best ideas looked at for something to film in use
 IDEAS_PER_SLOT = 4  # ideas tried per needed video before giving up for the day
 
 
@@ -80,6 +82,7 @@ class Producer:
         self.posts_per_day = posts_per_day
         self.progress = services.progress
         self.out_of_quota = False  # a daily free limit ran out, so later calls would fail too
+        self.scouted: dict[int, tuple[PageSnapshot, dict[str, Any] | None]] = {}  # pages already looked at, by idea
         self.writer = ScriptWriter(services.llm, self.cfg.gemini.text_model, self.cfg.quality.banned_words)
         self.stages: dict[str, Callable[[Video], VideoState]] = {
             VideoState.IDEA_SELECTED.value: self._script,
@@ -211,6 +214,7 @@ class Producer:
         except QuotaExceeded as exc:
             self._out_of_quota(exc)
             return results
+        ranked = self._usable_first(ranked, need)
         made = 0
         tries = 0
         while made < need and ranked and tries < need * IDEAS_PER_SLOT and not self.halted():
@@ -223,6 +227,31 @@ class Producer:
         log_event("produce_done", made=made, needed=need, tried=tries)
         return results
 
+    def _usable_first(self, ranked: list[int], need: int) -> list[int]:
+        """Put ideas whose tool works on camera first, then pages with a demo video: plain scrolling rarely passes."""
+        self.scouted = {}
+        if self.s.tools is None:
+            return ranked
+        usable: list[int] = []
+        for idea_id in ranked[:SCOUTED_IDEAS]:
+            if len(usable) >= need or self.halted():
+                break
+            idea = self.repo.get_idea(idea_id)
+            self.progress.note(f"Checking what can be filmed on {idea.domain}")
+            try:
+                page = self.s.pages.load(idea.url)
+            except Exception as exc:
+                log_event("scouting_failed", logging.WARNING, idea_id=idea_id, error=str(exc)[:300])
+                continue
+            trial = self._tool_trial(page) if blocked_reason(page) is None else None
+            self.scouted[idea_id] = (page, trial)
+            if trial:
+                usable.append(idea_id)
+        log_event("ideas_scouted", looked_at=len(self.scouted), usable=usable)
+        moving = [i for i, (page, _) in self.scouted.items() if i not in usable and "<video" in page.html]
+        first = usable + moving
+        return first + [i for i in ranked if i not in first]
+
     def _recent_formats(self) -> list[str]:
         """Formats of recent non-rejected videos, oldest first."""
         videos = [v for v in self.repo.recent_videos(20) if v.state != VideoState.REJECTED.value]
@@ -232,8 +261,12 @@ class Producer:
         """Take the best idea (and extra ideas for multi-tool formats); never repeat the last format."""
         lead = self.repo.get_idea(ranked[0])
         recent = self._recent_formats()
+        looked = self.scouted.get(lead.id)
+        usable = looked is not None and looked[1] is not None
+        # Only a video about one tool has room to use it.
+        alone: list[str] = [f for f in self.cfg.formats if FORMATS[f].tools == 1] if usable else []
         fmt = choose_format(
-            lead.suggested_format, recent[-1] if recent else None, list(self.cfg.formats), len(ranked), recent
+            lead.suggested_format, recent[-1] if recent else None, alone or list(self.cfg.formats), len(ranked), recent
         )
         chosen = ranked[: FORMATS[fmt].tools]
         del ranked[: len(chosen)]
@@ -325,15 +358,22 @@ class Producer:
         for tool in tools:
             if tool.get("page_text"):
                 continue
-            snapshot = self.s.pages.load(tool["url"])
+            looked = self.scouted.pop(tool["idea_id"], None)
+            snapshot = looked[0] if looked else self.s.pages.load(tool["url"])
             reason = blocked_reason(snapshot)
             if reason:
                 raise Reject(f"{tool['domain']}: {reason}")
             tool["page_text"] = snapshot.text
             tool["help_link"] = self._help_link(snapshot)
-            tool["trial"] = self._tool_trial(snapshot) if len(tools) == 1 else None
+            tool["title"] = " ".join(snapshot.title.split())[:MAX_TITLE_CHARS]
+            tool["trial"] = None
+            if len(tools) == 1:
+                tool["trial"] = looked[1] if looked else self._tool_trial(snapshot)
         self.repo.update_video(video.id, tools_json=json.dumps(tools))
-        return [ToolPage(t["idea_id"], t["name"], t["url"], t["domain"], t["page_text"], _trial_of(t)) for t in tools]
+        return [
+            ToolPage(t["idea_id"], t["name"], t["url"], t["domain"], t["page_text"], _trial_of(t), t.get("title", ""))
+            for t in tools
+        ]
 
     def _tool_trial(self, page: PageSnapshot) -> dict[str, Any] | None:
         """A tool to use on camera is a bonus: without one, the homepage is filmed."""
@@ -690,10 +730,13 @@ class Producer:
         if result.passed:
             return VideoState.CHECKED
         own_script = video.id in marked(self.repo, OWN_SCRIPT_KEY)
-        if own_script or attempt >= MAX_GATE_ATTEMPTS:
+        # A new script films the same page again, which has never rescued weak footage: go on to a better idea.
+        weak_footage = result.scores["visual"] < q.gate_min_single
+        if own_script or weak_footage or attempt >= MAX_GATE_ATTEMPTS:
             worst = min(result.scores, key=lambda c: result.scores[c])
+            why = "with your script" if own_script else "twice" if attempt >= MAX_GATE_ATTEMPTS else "on its footage"
             raise Reject(
-                f"score gate failed {'with your script' if own_script else 'twice'} (avg {result.average:.1f}); "
+                f"score gate failed {why} (avg {result.average:.1f}); "
                 f"weakest: {worst} {result.scores[worst]:.0f}/10 - {result.reasons.get(worst, '')}"
             )
         log_event("gate_retry", video_id=video.id, scores=result.scores)

@@ -26,6 +26,7 @@ _VIDEO_DETAIL_RE = re.compile(r"^/api/videos/(\d+)$")
 _MEDIA_RE = re.compile(r"^/media/(\d+)/(\d+)$")
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _CHUNK_SIZE = 65536
+MAX_BODY_BYTES = 1_048_576
 
 
 class DashboardServer(ThreadingHTTPServer):
@@ -88,6 +89,10 @@ class _DashboardHandler(BaseHTTPRequestHandler):
     def _refuse_other_sites(self) -> bool:
         if self._is_own_page():
             return False
+        # Windows cuts the connection, losing the answer, if a request's body is left unread. It is not looked at.
+        length = int(self.headers.get("Content-Length") or "0")
+        if 0 < length <= MAX_BODY_BYTES:
+            self.rfile.read(length)
         self._send_json({"ok": False, "error": "Request came from another site"}, status=HTTPStatus.FORBIDDEN)
         return True
 
@@ -102,7 +107,7 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or "0")
         if length <= 0:
             return {}
-        if length > 1_048_576:
+        if length > MAX_BODY_BYTES:
             raise ValueError("Request body too large")
         raw = self.rfile.read(length)
         data = json.loads(raw.decode("utf-8"))
