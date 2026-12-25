@@ -3,26 +3,32 @@
 from __future__ import annotations
 
 import re
-import time
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from reels_bot.interfaces import Media, PageBlocked, PageSnapshot, PointTiming, RecordingResult
 from reels_bot.ops.log import external_call, log_event
+from reels_bot.record.capture import FrameCapture
 from reels_bot.record.detect import blocked_reason
 
 if TYPE_CHECKING:
-    from playwright._impl._api_structures import RecordVideoSize, ViewportSize
+    from playwright._impl._api_structures import ViewportSize
 
     from reels_bot.db.repo import Repo
 
-VIEWPORT: ViewportSize = {"width": 540, "height": 960}  # portrait; scaled 2x to 1080x1920
-VIDEO_SIZE: RecordVideoSize = {"width": 1080, "height": 1920}
+# A phone-like portrait layout. With device_scale_factor 2, screenshots are exactly 1080x1920 (see capture.py).
+VIEWPORT: ViewportSize = {"width": 540, "height": 960}
 NAV_TIMEOUT_MS = 30_000
 MIN_RECORDING_S = 20.0
 MAX_RECORDING_S = 35.0
 HOLD_S = 2.5
 INTRO_HOLD_S = 1.5
+SCROLL_S = 1.2
+PAD_STEP_PX = 420
+PAD_SCROLL_S = 1.4
+PAD_PAUSE_S = 0.5
+RETURN_TO_TOP_S = 2.0
 MAX_PAGE_CHARS = 8000
 
 # FR-REC-2: most privacy-friendly option first.
@@ -62,24 +68,24 @@ HIGHLIGHT_CSS = """
   box-shadow: 0 0 0 9999px rgba(0,0,0,0.25) !important;
   transition: outline-color 0.3s ease;
 }
-html { scroll-behavior: smooth !important; }
+html { scroll-behavior: auto !important; } /* capture.py moves the scroll itself, frame by frame */
 """
 
-SMOOTH_SCROLL_JS = """
+TARGET_Y_JS = """
 (el) => {
   const rect = el.getBoundingClientRect();
-  const target = window.scrollY + rect.top - window.innerHeight * 0.35;
-  const start = window.scrollY, dist = target - start, dur = 1200;
-  return new Promise((resolve) => {
-    const t0 = performance.now();
-    function step(now) {
-      const p = Math.min(1, (now - t0) / dur);
-      const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      window.scrollTo(0, start + dist * ease);
-      if (p < 1) requestAnimationFrame(step); else resolve(true);
-    }
-    requestAnimationFrame(step);
-  });
+  return Math.max(0, Math.round(window.scrollY + rect.top - window.innerHeight * 0.35));
+}
+"""
+
+# The last scroll position that still shows page content: one screen above the footer.
+CONTENT_LIMIT_JS = """
+() => {
+  const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const footer = document.querySelector('footer, [role="contentinfo"]');
+  if (!footer) return Math.round(max * 0.85);
+  const top = footer.getBoundingClientRect().top + window.scrollY;
+  return Math.max(0, Math.min(max, Math.round(top - window.innerHeight)));
 }
 """
 
@@ -87,15 +93,19 @@ FIND_TEXT_JS = """
 (needle) => {
   const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
   const want = norm(needle);
+  const inFooter = (el) => !!el.closest('footer, [role="contentinfo"]');
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
-  let best = null, bestLen = Infinity;
+  let best = null, bestLen = Infinity, bestFooter = true;
   while (walker.nextNode()) {
     const el = walker.currentNode;
     const txt = norm(el.innerText);
     if (!txt.includes(want)) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
-    if (txt.length < bestLen) { best = el; bestLen = txt.length; }
+    const footer = inFooter(el);  // the same words in a footer link are a worse shot than the page section
+    if (best === null || (bestFooter && !footer) || (footer === bestFooter && txt.length < bestLen)) {
+      best = el; bestLen = txt.length; bestFooter = footer;
+    }
   }
   if (best) { best.setAttribute('data-reels-bot-target', '1'); return true; }
   return false;
@@ -156,8 +166,15 @@ class PlaywrightPages:
                 browser.close()
 
 
+def recording_context_options() -> dict[str, Any]:
+    """Browser context for recording. No Playwright video recorder: it captures at CSS size and would override
+    the full-resolution capture. bypass_csp only lets our own highlight <style> apply on sites whose Content
+    Security Policy forbids inline styles; it does not touch bot checks (FR-REC-4)."""
+    return {"viewport": VIEWPORT, "device_scale_factor": 2, "locale": "en-US", "bypass_csp": True}
+
+
 class PlaywrightRecorder:
-    """Recorder: scrolls to each target, highlights it, and records the screen (FR-REC-1..5)."""
+    """Recorder: scrolls to each target, highlights it, and captures every frame (FR-REC-1..5)."""
 
     def __init__(self, media: Media, repo: Repo | None = None) -> None:
         self.media = media
@@ -167,20 +184,12 @@ class PlaywrightRecorder:
         from playwright.sync_api import sync_playwright
 
         out_dir.mkdir(parents=True, exist_ok=True)
-        raw_dir = out_dir / "raw_video"
-        raw_dir.mkdir(exist_ok=True)
+        frames_dir = out_dir / "frames"
+        shutil.rmtree(frames_dir, ignore_errors=True)
         with external_call(self.repo, "playwright", "record") as rec, sync_playwright() as pw:
             browser = pw.chromium.launch()
             try:
-                context = browser.new_context(
-                    viewport=VIEWPORT,
-                    device_scale_factor=2,
-                    locale="en-US",
-                    record_video_dir=str(raw_dir),
-                    record_video_size=VIDEO_SIZE,
-                )
-                page = context.new_page()
-                clock0 = time.monotonic()
+                page = browser.new_context(**recording_context_options()).new_page()
                 response = page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                 page.wait_for_timeout(2500)
                 rec.status = response.status if response else 0
@@ -199,48 +208,52 @@ class PlaywrightRecorder:
                     raise PageBlocked(reason)  # FR-REC-4: never try to bypass
                 page.add_style_tag(content=HIGHLIGHT_CSS)
                 page.evaluate("window.scrollTo(0, 0)")
-                content_start = time.monotonic() - clock0
-                page.wait_for_timeout(int(INTRO_HOLD_S * 1000))
-                timings = self._visit_targets(page, targets, clock0, content_start)
-                self._pad_to_minimum(page, clock0, content_start)
-                video = page.video
-                context.close()
-                raw_path = Path(video.path()) if video else None
+                page.wait_for_timeout(300)
+                capture = FrameCapture(page, frames_dir)
+                limit = int(page.evaluate(CONTENT_LIMIT_JS))
+                capture.hold(INTRO_HOLD_S)
+                timings = self._visit_targets(page, capture, targets, limit)
+                self._pad_to_minimum(capture, limit)
             finally:
                 browser.close()
-        if raw_path is None or not raw_path.exists():
-            raise RuntimeError("Playwright did not produce a video file")
         final = out_dir / "recording.mp4"
-        self.media.to_vertical(raw_path, final, start_s=content_start)
+        self.media.frames_to_video(capture.entries(), final)
+        shutil.rmtree(frames_dir, ignore_errors=True)
         duration = self.media.duration(final)
-        log_event("recorded", url=url, duration_s=round(duration, 2), cookies=clicked)
+        log_event("recorded", url=url, duration_s=round(duration, 2), cookies=clicked, scroll_limit=limit)
         return RecordingResult(final, duration, timings)
 
-    def _visit_targets(self, page: Any, targets: list[str], clock0: float, offset: float) -> list[PointTiming]:
+    def _visit_targets(self, page: Any, capture: FrameCapture, targets: list[str], limit: int) -> list[PointTiming]:
         timings: list[PointTiming] = []
-        hold_ms = int(HOLD_S * 1000)
         for index, target in enumerate(targets):
-            start = time.monotonic() - clock0 - offset
+            start = capture.time_s
             found = bool(page.evaluate(FIND_TEXT_JS, target))
             if found:
                 el = page.locator("[data-reels-bot-target='1']").first
-                el.evaluate(SMOOTH_SCROLL_JS)
+                capture.scroll_to(min(int(el.evaluate(TARGET_Y_JS)), limit), SCROLL_S)
                 el.evaluate("(e) => e.classList.add('reels-bot-highlight')")
-                page.wait_for_timeout(hold_ms)
+                capture.hold(HOLD_S)
                 el.evaluate(
                     "(e) => { e.classList.remove('reels-bot-highlight'); e.removeAttribute('data-reels-bot-target'); }"
                 )
             else:
-                page.mouse.wheel(0, 500)
-                page.wait_for_timeout(hold_ms)
-            end = time.monotonic() - clock0 - offset
+                capture.scroll_to(min(capture.scroll_y() + PAD_STEP_PX, limit), SCROLL_S)
+                capture.hold(HOLD_S)
+            end = capture.time_s
             timings.append(PointTiming(index, round(start, 3), round(end, 3), found))
             if end > MAX_RECORDING_S - HOLD_S:
                 break
         return timings
 
-    def _pad_to_minimum(self, page: Any, clock0: float, offset: float) -> None:
-        """Slow scroll until the recording is at least MIN_RECORDING_S long (FR-REC-3)."""
-        while time.monotonic() - clock0 - offset < MIN_RECORDING_S:
-            page.mouse.wheel(0, 250)
-            page.wait_for_timeout(700)
+    def _pad_to_minimum(self, capture: FrameCapture, limit: int) -> None:
+        """Slow scroll through the content until the recording is MIN_RECORDING_S long (FR-REC-3).
+        At the content limit it glides back to the top instead of scrolling into the footer."""
+        while capture.time_s < MIN_RECORDING_S:
+            y = capture.scroll_y()
+            if limit <= 0:
+                capture.hold(MIN_RECORDING_S - capture.time_s)
+            elif y >= limit - 10:
+                capture.scroll_to(0, RETURN_TO_TOP_S)
+            else:
+                capture.scroll_to(min(y + PAD_STEP_PX, limit), PAD_SCROLL_S)
+                capture.hold(PAD_PAUSE_S)

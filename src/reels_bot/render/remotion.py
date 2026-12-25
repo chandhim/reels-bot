@@ -11,6 +11,7 @@ from typing import Any
 
 from reels_bot.formats import FORMATS
 from reels_bot.interfaces import Word
+from reels_bot.render.captions import caption_groups
 from reels_bot.render.timeline import Timeline
 
 FPS = 30
@@ -19,7 +20,7 @@ MUSIC_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".aac"}
 MUSIC_VOLUME = 0.1  # about -20 dB under the voice (FR-RND-5)
 RENDER_TIMEOUT_S = 1200
 # FR-RND-4: captions never in the bottom 20% or the right 15%.
-SAFE_ZONE = {"bottomPct": 20, "rightPct": 15, "captionTopPct": 58, "captionLeftPct": 6}
+SAFE_ZONE = {"bottomPct": 20, "rightPct": 15, "captionTopPct": 64, "captionLeftPct": 6}
 
 
 class RenderError(RuntimeError):
@@ -53,10 +54,17 @@ def build_props(
         "music": music_src,
         "musicVolume": MUSIC_VOLUME,
         "shots": timeline.to_props(),
-        "captions": [{"text": w.text, "start": w.start_s, "end": w.end_s} for w in words],
+        "captions": caption_groups(
+            [{"text": w.text, "start": w.start_s, "end": w.end_s} for w in words], big_text_spans(timeline)
+        ),
         "tools": tools,
         "safeZone": SAFE_ZONE,
     }
+
+
+def big_text_spans(timeline: Timeline) -> list[tuple[float, float]]:
+    """Times when the hook or CTA is on screen as big text (shots with no point index, not split screens)."""
+    return [(s.start, s.end) for s in timeline.shots if s.point_index is None and s.kind != "split"]
 
 
 class RemotionRenderer:
@@ -79,7 +87,8 @@ class RemotionRenderer:
             f"--public-dir={public_dir.resolve()}",
             "--codec=h264",
             "--audio-codec=aac",
-            "--crf=20",
+            "--crf=17",
+            "--x264-preset=slow",
             "--log=error",
         ]
         try:

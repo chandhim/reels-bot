@@ -15,6 +15,9 @@ export type Shot = {
 
 export type CaptionWord = {text: string; start: number; end: number};
 
+// Phrases grouped in Python (reels_bot/render/captions.py); each stays up from start to end.
+export type CaptionGroup = {words: CaptionWord[]; start: number; end: number};
+
 export type VideoProps = {
   format: string;
   fps: number;
@@ -25,7 +28,7 @@ export type VideoProps = {
   music: string | null;
   musicVolume: number;
   shots: Shot[];
-  captions: CaptionWord[];
+  captions: CaptionGroup[];
   tools: {name: string; domain: string}[];
   safeZone: {bottomPct: number; rightPct: number; captionTopPct: number; captionLeftPct: number};
 };

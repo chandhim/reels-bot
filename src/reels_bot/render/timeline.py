@@ -98,11 +98,8 @@ def build_timeline(
     hook_end = max(MIN_HOOK_S, segments[0].end_s + 0.1)
     cta_start = segments[4].start_s
     shots: list[Shot] = []
-    hook_src = broll[0] if broll else None
-    if hook_src:
-        shots.append(Shot("broll", 0.0, hook_end, [Layer(hook_src, 0.0)], text=hook_text))
-    else:
-        shots.append(Shot("recording", 0.0, hook_end, [_layer(recordings[0], None, hook_end)], text=hook_text))
+    # The hook opens on the tool itself, not stock footage (see DECISIONS.md, "Hook on the recording").
+    shots.append(Shot("recording", 0.0, hook_end, [_layer(recordings[0], None, hook_end)], text=hook_text))
 
     by_tool = {r.tool_index: r for r in recordings}
     point_starts = [hook_end, segments[2].start_s, segments[3].start_s]
@@ -129,7 +126,7 @@ def build_timeline(
                 )
             )
 
-    cta_src = broll[1] if len(broll) > 1 else None
+    cta_src = broll[0] if broll else None
     if cta_src:
         shots.append(Shot("broll", cta_start, total, [Layer(cta_src, 0.0)], text=cta_text))
     else:

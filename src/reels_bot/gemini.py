@@ -19,6 +19,18 @@ class LLMError(RuntimeError):
     pass
 
 
+class QuotaExhausted(LLMError):
+    """The free tier's daily request limit is used up; nothing works again until it resets."""
+
+
+def is_daily_quota(exc: Any) -> bool:
+    """A 429 that names a per-day limit (per-minute limits clear on their own, so those are retried)."""
+    if int(getattr(exc, "code", 0) or 0) != 429:
+        return False
+    text = f"{getattr(exc, 'message', '')} {getattr(exc, 'details', '')}".lower()
+    return "perday" in text or "per day" in text
+
+
 def parse_json_text(text: str) -> Any:
     """Parse model output as JSON, tolerating ```json fences."""
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
@@ -58,6 +70,8 @@ class GeminiClient:
                     rec.status = 200
                     return result
             except errors.APIError as exc:
+                if is_daily_quota(exc):
+                    raise QuotaExhausted(f"Gemini {name}: daily free-tier quota used up: {exc.message}") from exc
                 if not is_retryable(int(exc.code or 0)) or attempt >= MAX_RETRIES:
                     raise LLMError(f"Gemini {name} failed: {exc.code} {exc.message}") from exc
                 self.sleep(backoff_delay(attempt, base=4.0))

@@ -212,6 +212,58 @@ def run_once(
     _locked(settings, "run-once", run)
 
 
+@app.command()
+def dashboard(
+    port: int = typer.Option(8765, help="Local port (the dashboard only listens on 127.0.0.1)."),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the dashboard in your browser."),
+) -> None:
+    """Open the local admin dashboard: videos, jobs, keys, settings, sign-in and the schedule."""
+    import secrets
+    import threading
+    import webbrowser
+
+    try:
+        import uvicorn
+
+        from reels_bot.dashboard.admin import Admin
+        from reels_bot.dashboard.jobs import JobRunner
+        from reels_bot.dashboard.server import create_app
+        from reels_bot.dashboard.signin import SignIn
+    except ImportError as exc:
+        typer.secho('The dashboard needs extra packages: pip install -e ".[dashboard]"', fg=typer.colors.RED)
+        raise typer.Exit(2) from exc
+
+    url = f"http://127.0.0.1:{port}/"
+    if _port_in_use(port):
+        typer.echo(f"The dashboard is already running: {url}")
+        if open_browser:
+            webbrowser.open(url)
+        return
+
+    settings = _settings()
+    root = project_root()
+    admin = Admin(
+        root=root,
+        jobs=JobRunner(root, settings.paths.logs / "jobs"),
+        signin=SignIn(),
+        rebuild=lambda: _app_for(load_settings(root)),
+    )
+    api = create_app(_app_for(settings), secrets.token_urlsafe(24), admin=admin)
+    typer.echo(f"Dashboard: {url}")
+    typer.echo("Keep this window open while you use reels-bot. Close it (or press Ctrl+C) to stop.")
+    if open_browser:
+        threading.Timer(1.0, webbrowser.open, [url]).start()
+    uvicorn.run(api, host="127.0.0.1", port=port, log_level="warning")
+
+
+def _port_in_use(port: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.5)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
 @app.command("collect-stats")
 def collect_stats_cmd() -> None:
     """Pull 48-hour and 7-day stats."""

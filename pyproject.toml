@@ -23,7 +23,8 @@ youtube = ["google-api-python-client>=2.130", "google-auth-oauthlib>=1.2", "goog
 record = ["playwright>=1.45"]
 voice = ["kokoro>=0.9", "soundfile>=0.12"]
 captions = ["faster-whisper>=1.0"]
-all = ["reels-bot[gemini,youtube,record,voice,captions]"]
+dashboard = ["fastapi>=0.115", "uvicorn>=0.30", "ruamel.yaml>=0.18"]
+all = ["reels-bot[gemini,youtube,record,voice,captions,dashboard]"]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "types-PyYAML"]
 
 [project.scripts]
@@ -59,6 +60,6 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = [
     "google.*", "googleapiclient.*", "google_auth_oauthlib.*", "playwright.*",
-    "kokoro.*", "soundfile.*", "faster_whisper.*", "numpy.*",
+    "kokoro.*", "soundfile.*", "faster_whisper.*", "numpy.*", "uvicorn.*",
 ]
 ignore_missing_imports = true

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -346,6 +348,67 @@ def test_broll_credit_in_caption() -> None:
     assert "Stock video: Jane (Pexels), Bob (Pixabay)" in caption
 
 
+def test_hashtags_lead_with_the_tool_name_and_keep_the_channel_tag() -> None:
+    from reels_bot.publish.common import final_hashtags
+
+    tags = final_hashtags(["#MeetingNotes", "#Productivity"], ["Compunity"], ["#AITools"])
+    assert tags[0] == "#Compunity"  # YouTube shows the first three above the title
+    assert tags == ["#Compunity", "#MeetingNotes", "#Productivity", "#AITools"]
+
+
+def test_hashtags_drop_case_duplicates_shorts_and_punctuation() -> None:
+    from reels_bot.publish.common import final_hashtags
+
+    tags = final_hashtags(["#AItools", "#Shorts", "#time-tracking", "#heytimer", "#"], ["HeyTimer"], ["#AITools"])
+    assert tags == ["#HeyTimer", "#timetracking", "#AITools"]
+
+
+def test_hashtags_cover_both_tools_and_stay_within_the_limit() -> None:
+    from reels_bot.publish.common import MAX_HASHTAGS, final_hashtags
+
+    script_tags = ["#One", "#Two", "#Three", "#Four", "#Five"]
+    tags = final_hashtags(script_tags, ["Heytimer", "Technic dev"], ["#AITools"])
+    assert len(tags) == MAX_HASHTAGS
+    assert tags[:2] == ["#Heytimer", "#TechnicDev"] and tags[-1] == "#AITools"
+
+
+@pytest.mark.parametrize(
+    ("name", "domain", "brand"),
+    [
+        ("HeyTimer", "heytimer.app", "HeyTimer"),  # short name: keep its spelling
+        ("Technic dev", "technic.dev", "Technic dev"),
+        ("Kyde: A deterministic anomaly detector for AI agents", "kyde.com", "Kyde"),  # headline: brand from site
+        ("A deterministic anomaly detector for nondeterministic AI agents", "kyde.com", "Kyde"),
+        ("Transcribe meetings with local AI", "compunity.ai", "Compunity"),
+        ("Show off your side project with this long headline", "coolapp.github.io", "Coolapp"),
+        ("A tracker of what changes in AI tools", "www.example.co.uk", "Example"),
+    ],
+)
+def test_brand_name_prefers_a_short_name_else_the_domain(name: str, domain: str, brand: str) -> None:
+    from reels_bot.publish.common import brand_name
+
+    assert brand_name(name, domain) == brand
+
+
+def test_caption_and_youtube_tags_use_the_final_hashtags(env: Env) -> None:
+    env.sources = [FakeSource("hackernews", candidates(1))]
+    bot = env.app()
+    video = bot.produce(count=1)[-1]
+    from reels_bot.publish.common import tool_hashtag
+
+    tool = bot.producer.brands_of(video)[0]
+    tool_tag = tool_hashtag(tool)
+    caption = bot.producer.caption_for(video)
+    request = bot.publisher.request_for(video, "youtube")
+    assert tool_tag in caption and "#AITools" in caption
+    assert request.tags[0] == tool_tag.lstrip("#") and tool in request.tags
+
+
+def test_prompt_asks_for_content_and_discovery_hashtags() -> None:
+    text = (ROOT / "src/reels_bot/script/prompts/script.txt").read_text(encoding="utf-8")
+    assert "tool's name" in text and "people search" in text and "#Shorts" in text
+
+
 PIXABAY_HIT = {
     "id": 125,
     "pageURL": "https://pixabay.com/videos/id-125/",
@@ -417,12 +480,12 @@ def segments(lengths: list[float]) -> list[SegmentTiming]:
 def test_timeline_spotlight_layout() -> None:
     segs = segments([2.5, 8, 8, 8, 3])
     rec = RecordingInfo("rec_0/recording.mp4", 28, [PointTiming(i, 2 + 4 * i, 5 + 4 * i, True) for i in range(3)])
-    tl = build_timeline(
-        "tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], ["broll_0.mp4", "broll_1.mp4"], "hook", "cta"
-    )
+    tl = build_timeline("tool_spotlight", segs, ["a", "b", "c"], [0, 0, 0], [rec], ["broll_0.mp4"], "hook", "cta")
     kinds = [s.kind for s in tl.shots]
-    assert kinds == ["broll", "recording", "recording", "recording", "broll"]
-    assert tl.shots[0].end >= 3.0  # 0-3 s b-roll with hook
+    # The hook opens on the tool itself: the judge marked every stock-footage opening as generic.
+    assert kinds == ["recording", "recording", "recording", "recording", "broll"]
+    assert tl.shots[0].end >= 3.0 and tl.shots[0].text == "hook"
+    assert tl.shots[-1].layers[0].src == "broll_0.mp4"
     assert tl.shots[-1].duration <= 4.5  # CTA in the last 3-4 seconds
     assert tl.recording_share() >= 0.5
     assert tl.shots[2].layers[0].src_from == 6.0  # starts at point 2's highlight
@@ -715,3 +778,159 @@ def test_failed_stage_retries_then_rejects(env: Env) -> None:
     bot.produce(count=0)
     video = bot.produce(count=0)[-1]
     assert video.state == VideoState.REJECTED.value and "failed 3 times" in (video.reject_reason or "")
+
+
+def _gemini_429(message: str, quota_id: str) -> Exception:
+    from google.genai import errors
+
+    details = [{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id}]}]
+    body = {"error": {"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED", "details": details}}
+    return errors.ClientError(429, body)
+
+
+def test_gemini_daily_quota_is_not_retried() -> None:
+    from reels_bot.gemini import GeminiClient, QuotaExhausted
+
+    sleeps: list[float] = []
+    client = GeminiClient("test-key", None, daily_limit=100, sleep=sleeps.append)
+    exc = _gemini_429("Generate content requests per day limit exceeded", "GenerateRequestsPerDayPerProjectPerModel")
+
+    def call() -> None:
+        raise exc
+
+    with pytest.raises(QuotaExhausted):
+        client._call("generate:judge", call)
+    assert sleeps == []  # retrying a daily limit only wastes time
+
+
+def test_gemini_per_minute_limit_is_still_retried() -> None:
+    from reels_bot.gemini import GeminiClient, LLMError, QuotaExhausted
+
+    sleeps: list[float] = []
+    client = GeminiClient("test-key", None, daily_limit=100, sleep=sleeps.append)
+    exc = _gemini_429("Requests per minute limit exceeded", "GenerateRequestsPerMinutePerProjectPerModel")
+
+    def call() -> None:
+        raise exc
+
+    with pytest.raises(LLMError) as err:
+        client._call("generate:judge", call)
+    assert not isinstance(err.value, QuotaExhausted) and len(sleeps) > 0
+
+
+def test_quota_exhausted_stops_the_run_without_spending_an_attempt(env: Env) -> None:
+    from reels_bot.gemini import QuotaExhausted
+
+    class QuotaLLM(FakeLLM):
+        def generate_json(self, model, prompt, schema, images=None):  # type: ignore[no-untyped-def]
+            if prompt.startswith("You are a strict reviewer"):
+                raise QuotaExhausted("Gemini daily quota used up")
+            return super().generate_json(model, prompt, schema, images)
+
+    env.llm = QuotaLLM()
+    env.sources = [FakeSource("hackernews", candidates(4))]
+    bot = env.app()
+    videos = bot.produce(count=1)
+    assert len(videos) == 1  # no new video is started once the day's quota is gone
+    video = videos[0]
+    assert video.state == VideoState.FAILED.value and video.attempts == 0
+    assert video.last_good_state == VideoState.RENDERED.value  # resumes at the judge next run
+
+
+# ---------------------------------------------------------------- captions
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_decode_audio_returns_16k_mono_float32(tmp_path: Path) -> None:
+    np = pytest.importorskip("numpy")
+    from reels_bot.captions.whisper import SAMPLE_RATE, decode_audio
+
+    # Arrange: 0.5 s stereo tone at 44.1 kHz (the decoder must resample and downmix)
+    wav = tmp_path / "tone.wav"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.5:sample_rate=44100",
+            "-ac",
+            "2",
+            str(wav),
+        ],
+        check=True,
+    )
+
+    # Act
+    samples = decode_audio(wav)
+
+    # Assert
+    assert samples.dtype == np.float32 and samples.ndim == 1
+    assert abs(len(samples) - SAMPLE_RATE // 2) < 200
+    assert 0.05 < float(np.abs(samples).max()) <= 1.0
+
+
+def test_transcriber_passes_decoded_samples_not_a_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from reels_bot.captions import whisper
+
+    received: list[object] = []
+
+    class FakeModel:
+        def transcribe(self, audio: object, **_kw: object) -> tuple[list[object], None]:
+            received.append(audio)
+            word = SimpleNamespace(word=" Hello", start=0.1234, end=0.5)
+            return [SimpleNamespace(words=[word])], None
+
+    monkeypatch.setattr(whisper, "decode_audio", lambda path: f"samples:{path.name}")
+    transcriber = whisper.WhisperTranscriber()
+    transcriber._model = FakeModel()
+
+    words = transcriber.transcribe(tmp_path / "voice.wav")
+
+    assert received == ["samples:voice.wav"]
+    assert [(w.text, w.start_s, w.end_s) for w in words] == [("Hello", 0.123, 0.5)]
+
+
+def test_vertical_filter_upscales_with_lanczos() -> None:
+    from reels_bot.media import VERTICAL_FILTER
+
+    assert "flags=lanczos" in VERTICAL_FILTER and "force_original_aspect_ratio=increase" in VERTICAL_FILTER
+
+
+# ---------------------------------------------------------------- script length feedback
+def _narration_problem(script_data: dict[str, object]) -> str:
+    problems = validate_script(Script.model_validate(script_data), tool_pages(), [], "tool_spotlight")
+    return next(p for p in problems if "FR-SCR-3" in p)
+
+
+def test_length_problem_says_how_many_words_to_cut() -> None:
+    data = make_script("tool_spotlight", 1, filler=" " + "extra " * 20)
+    words = word_count(Script.model_validate(data).narration_text())
+
+    assert f"cut at least {words - 110} words" in _narration_problem(data)
+
+
+def test_length_problem_says_how_many_words_to_add() -> None:
+    data = make_script("tool_spotlight", 1)
+    for p in data["points"]:  # type: ignore[union-attr]
+        p["narration"] = "It is short."
+    words = word_count(Script.model_validate(data).narration_text())
+
+    assert f"add at least {75 - words} words" in _narration_problem(data)
+
+
+def test_prompt_gives_word_targets_inside_the_limits() -> None:
+    prompt = ScriptWriter(FakeLLM(), "m", []).build_prompt(tool_pages(), "tool_spotlight")
+
+    assert "aim for about 90" in prompt and "aim for 8" in prompt
+
+
+def test_tiktok_caption_has_no_links_and_stays_within_tiktoks_limit() -> None:
+    from reels_bot.publish.common import TIKTOK_CAPTION_MAX, tiktok_caption
+
+    caption = tiktok_caption("Try this. See https://x.test now", ["#Kyde", "#AITools"], link_in_bio=True)
+    assert "https://" not in caption and "x.test" not in caption
+    assert caption.endswith("#Kyde #AITools #TechTok") and "Link in bio" in caption
+    assert len(tiktok_caption("a" * 5000, ["#Kyde"], link_in_bio=False)) <= TIKTOK_CAPTION_MAX
