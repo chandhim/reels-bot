@@ -15,8 +15,11 @@ from reels_bot.ops.proc import NO_WINDOW
 FPS = 30
 WIDTH, HEIGHT = 1080, 1920
 FFMPEG_TIMEOUT_S = 900
+X264_PRESET = "slow"  # better detail per bit than veryfast; these clips are short
+CRF = 17
 VERTICAL_FILTER = (
-    f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},fps={FPS},format=yuv420p"
+    f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
+    f"crop={WIDTH}:{HEIGHT},fps={FPS},format=yuv420p"
 )
 
 
@@ -86,9 +89,9 @@ class FFmpeg:
                 "-c:v",
                 "libx264",
                 "-preset",
-                "veryfast",
+                X264_PRESET,
                 "-crf",
-                "20",
+                str(CRF),
                 "-movflags",
                 "+faststart",
                 str(dst),
@@ -111,9 +114,9 @@ class FFmpeg:
                 "-c:v",
                 "libx264",
                 "-preset",
-                "veryfast",
+                X264_PRESET,
                 "-crf",
-                "21",
+                str(CRF + 1),
                 str(dst),
             ]
         )

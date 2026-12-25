@@ -13,7 +13,20 @@ ideas (HN, Product Hunt, GitHub) → score (Gemini) → script (Gemini) → reco
 
 ## Quick start
 
-See **[SETUP.md](SETUP.md)** for the one-time account setup. Then:
+Double-click **`Start reels-bot`** in this folder. The first time, it installs what is missing (Python 3.12, Node, FFmpeg, espeak-ng, the Python and Remotion packages and Playwright's browser), adds a desktop shortcut, and opens the dashboard. Later starts take a few seconds.
+
+Everything else happens in the dashboard:
+
+- **Accounts & Keys**: your API keys and platform sign-in.
+- **System & Safety**: the health check, and turning the Windows schedule on.
+- **Settings**: posting times, platforms, quality scores and limits.
+- **Videos**: watch, edit, post or remove each video.
+
+Keep the `reels-bot` window open while you use the dashboard; closing it stops the dashboard (the schedule keeps running without it). [SETUP.md](SETUP.md) explains where each key comes from.
+
+To copy reels-bot to another PC, run `powershell -ExecutionPolicy Bypass -File scripts\make_package.ps1`. It builds `dist\reels-bot-<version>-<commit>.zip` from the committed files only, so your keys, tokens, database and videos stay on this PC.
+
+The command line still works for everything:
 
 ```powershell
 reels-bot doctor                      # check everything
@@ -38,6 +51,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install_tasks.ps1   # schedule 
 | `reels-bot run-once --publish-now [--sample MP4 --title T]` | Makes one video (or uses a sample) and posts it straight away |
 | `reels-bot collect-stats` | Pulls 48-hour and 7-day stats, scores posts, checks for a views drop, writes the weekly report |
 | `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
+| `reels-bot dashboard` | Opens the Studio pages in your browser at http://127.0.0.1:8765 (what `Start reels-bot` runs) |
 | `reels-bot resume` | Lifts a kill-switch pause |
 | `reels-bot cleanup` | Deletes old work folders |
 
@@ -65,7 +79,8 @@ Two settings make the bot wait for you: **Ask me before filming** (`review_scrip
 config.yaml            settings (no secrets)      .env            keys (git-ignored)
 src/reels_bot/         Python package             remotion/       video templates (4 formats)
   ideas/ script/ record/ voice/ broll/ captions/ render/ qa/ publish/ stats/ ops/ db/
-scripts/install_tasks.ps1   Windows Task Scheduler setup
+Start reels-bot.cmd    one-click setup and start   scripts/start.ps1    what it runs
+scripts/install_tasks.ps1   Windows Task Scheduler setup   scripts/make_package.ps1   zip for another PC
 tests/                 offline tests with fakes   data/ work/     runtime (git-ignored)
 ```
 

@@ -216,7 +216,13 @@ def validate_script(script: Script, tools: list[ToolPage], banned: list[str], fm
     problems: list[str] = []
     words = word_count(script.narration_text())
     if not MIN_WORDS <= words <= MAX_WORDS:
-        problems.append(f"total narration is {words} words; it must be {MIN_WORDS}-{MAX_WORDS} (FR-SCR-3)")
+        # Say how far off it is: models fix a length much more reliably given a number of words to change.
+        fix = (
+            f"cut at least {words - MAX_WORDS} words"
+            if words > MAX_WORDS
+            else f"add at least {MIN_WORDS - words} words"
+        )
+        problems.append(f"total narration is {words} words; it must be {MIN_WORDS}-{MAX_WORDS} (FR-SCR-3): {fix}")
     if script.format != fmt:
         problems.append(f"format must be {fmt!r}")
     for i, point in enumerate(script.points):

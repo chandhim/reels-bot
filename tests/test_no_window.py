@@ -32,8 +32,8 @@ def test_helper_program_opens_no_console_window(launch: Callable[[], Any], monke
 
     def fake_run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         flags.append(kwargs.get("creationflags", 0))
-        empty: Any = "" if kwargs.get("text") else b""
-        return subprocess.CompletedProcess(args, 0, empty, empty)
+        output: Any = "" if kwargs.get("text") else b"\0\0"  # one silent sample: decoding no audio is an error
+        return subprocess.CompletedProcess(args, 0, output, output)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 

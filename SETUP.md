@@ -13,6 +13,10 @@ Keys, sign-ins and the schedule can also be done in Studio, under **Accounts & K
 
 ### 1. Install the tools
 
+**The easy way:** double-click `Start reels-bot` in the project folder. It installs everything in the table below with winget, sets up the Python environment and the Remotion packages, and opens the dashboard. Then do steps 2 to 9 and enter what they give you on the dashboard's **Accounts & Keys** page instead of editing `.env` by hand; sign in there too (step 5.4), and turn the schedule on under **System & Safety** (step 11).
+
+**By hand:**
+
 | Tool | How | Check |
 | --- | --- | --- |
 | Python 3.11 or 3.12 (Kokoro TTS does not support 3.13+ yet) | `winget install Python.Python.3.12` | `py -3.12 --version` |
@@ -146,6 +150,7 @@ Tokens refresh automatically; you get an alert 7 days before one expires.
 | Command | Use |
 | --- | --- |
 | `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
+| `reels-bot dashboard` | Opens the Studio pages in your browser at http://127.0.0.1:8765 (what `Start reels-bot` runs) |
 | `reels-bot resume` | Lift a policy/account pause after you've checked the platform |
 | `reels-bot doctor` | Re-check setup |
 | `data/reports/<date>.md` | Weekly report |

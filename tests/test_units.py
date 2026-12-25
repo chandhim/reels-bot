@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -839,3 +841,87 @@ def test_the_judge_is_not_told_that_nothing_happened_when_no_log_was_kept() -> N
     llm = FakeLLM()
     judge(llm, "m", Script.model_validate(make_script("tool_spotlight", 1)), "caption", [b"x"], 7, 5, 20.0, None)
     assert "no log was kept" in llm.prompts[-1] and "nothing besides scrolling" not in llm.prompts[-1]
+
+
+# ---------------------------------------------------------------- captions
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_decode_audio_returns_16k_mono_float32(tmp_path: Path) -> None:
+    np = pytest.importorskip("numpy")
+    from reels_bot.captions.whisper import SAMPLE_RATE, decode_audio
+
+    # Arrange: 0.5 s stereo tone at 44.1 kHz (the decoder must resample and downmix)
+    wav = tmp_path / "tone.wav"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.5:sample_rate=44100",
+            "-ac",
+            "2",
+            str(wav),
+        ],
+        check=True,
+    )
+
+    # Act
+    samples = decode_audio(wav)
+
+    # Assert
+    assert samples.dtype == np.float32 and samples.ndim == 1
+    assert abs(len(samples) - SAMPLE_RATE // 2) < 200
+    assert 0.05 < float(np.abs(samples).max()) <= 1.0
+
+
+def test_transcriber_passes_decoded_samples_not_a_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from reels_bot.captions import whisper
+
+    received: list[object] = []
+
+    class FakeModel:
+        def transcribe(self, audio: object, **_kw: object) -> tuple[list[object], None]:
+            received.append(audio)
+            word = SimpleNamespace(word=" Hello", start=0.1234, end=0.5)
+            return [SimpleNamespace(words=[word])], None
+
+    monkeypatch.setattr(whisper, "decode_audio", lambda path: f"samples:{path.name}")
+    transcriber = whisper.WhisperTranscriber()
+    transcriber._model = FakeModel()
+
+    words = transcriber.transcribe(tmp_path / "voice.wav")
+
+    assert received == ["samples:voice.wav"]
+    assert [(w.text, w.start_s, w.end_s) for w in words] == [("Hello", 0.123, 0.5)]
+
+
+def test_vertical_filter_upscales_with_lanczos() -> None:
+    from reels_bot.media import VERTICAL_FILTER
+
+    assert "flags=lanczos" in VERTICAL_FILTER and "force_original_aspect_ratio=increase" in VERTICAL_FILTER
+
+
+# ---------------------------------------------------------------- script length feedback
+def _narration_problem(script_data: dict[str, object]) -> str:
+    problems = validate_script(Script.model_validate(script_data), tool_pages(), [], "tool_spotlight")
+    return next(p for p in problems if "FR-SCR-3" in p)
+
+
+def test_length_problem_says_how_many_words_to_cut() -> None:
+    data = make_script("tool_spotlight", 1, filler=" " + "extra " * 20)
+    words = word_count(Script.model_validate(data).narration_text())
+
+    assert f"cut at least {words - MAX_WORDS} words" in _narration_problem(data)
+
+
+def test_length_problem_says_how_many_words_to_add() -> None:
+    data = make_script("tool_spotlight", 1)
+    for p in data["points"]:  # type: ignore[union-attr]
+        p["narration"] = "It is short."
+    words = word_count(Script.model_validate(data).narration_text())
+
+    assert f"add at least {MIN_WORDS - words} words" in _narration_problem(data)
