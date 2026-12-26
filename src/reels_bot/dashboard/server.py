@@ -1,301 +1,412 @@
-"""Local admin dashboard: see every video, watch it, post or reject it, lift a pause.
-
-Runs on 127.0.0.1 only. Owner actions need the per-session token that is embedded in the page, and requests
-must name a local host, so other websites open in the same browser cannot trigger uploads.
-"""
+"""Threaded stdlib HTTP server for the reels-bot local admin dashboard."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
-import subprocess
-import sys
+import mimetypes
+import re
+import webbrowser
 from collections.abc import Callable
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+from urllib.parse import parse_qs, urlparse
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
-from starlette.middleware.trustedhost import TrustedHostMiddleware
+from reels_bot.dashboard.controls import ControlRoutes
+from reels_bot.dashboard.data import DashboardData
+from reels_bot.dashboard.jobs import JobRunner
+from reels_bot.dashboard.setup import SetupRoutes
 
-from reels_bot.db.models import Video, VideoState
-from reels_bot.ops.log import log_event
-from reels_bot.ops.scheduler import LockBusy, file_lock
-from reels_bot.publish.common import tiktok_caption
-from reels_bot.qa.gate import CRITERIA
-
-if TYPE_CHECKING:
-    from reels_bot.app import App
-    from reels_bot.dashboard.admin import Admin
-
-TOKEN_HEADER = "X-Dashboard-Token"
-LOCAL_HOSTS = ["127.0.0.1", "localhost"]
-PUBLISH_LOCK = "publish-due"  # the same lock the scheduled publisher takes, so one upload runs at a time
-VIDEO_LIMIT = 200
-TIKTOK = "tiktok"
-TIKTOK_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload"
-STATIC = Path(__file__).parent / "static"
-STATIC_TYPES = {
-    "app.css": "text/css",
-    "common.js": "text/javascript",
-    "app.js": "text/javascript",
-    "run.js": "text/javascript",
-    "setup.js": "text/javascript",
-}
-VERSION_LENGTH = 12  # hex characters of the content hash put in static file addresses
-SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self' data:; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-    ),
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Cache-Control": "no-store",
-}
+UI_PATH = Path(__file__).resolve().parent / "ui.html"
+SCRIPTS = {f"/{name}": UI_PATH.with_name(name) for name in ("live.js", "controls.js", "setup.js")}
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+PRODUCTION_COMMANDS = {"produce", "run-once"}
+_VIDEO_DETAIL_RE = re.compile(r"^/api/videos/(\d+)$")
+_MEDIA_RE = re.compile(r"^/media/(\d+)/(\d+)$")
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+_CHUNK_SIZE = 65536
+MAX_BODY_BYTES = 1_048_576
 
 
-def reveal_in_folder(path: Path) -> None:
-    """Open the file's folder with the file selected, ready to drag into TikTok Studio."""
-    if sys.platform == "win32":
-        subprocess.Popen(["explorer", f"/select,{path}"])  # path comes from the database, not the request
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", "-R", str(path)])
-    else:
-        subprocess.Popen(["xdg-open", str(path.parent)])
+class DashboardServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        data: DashboardData,
+        *,
+        on_shutdown: Callable[[], None] | None = None,
+        jobs: JobRunner | None = None,
+    ) -> None:
+        self.data = data
+        self.on_shutdown = on_shutdown
+        self.jobs = jobs or JobRunner(data.settings.paths.root)
+        self.controls = ControlRoutes(data, self.jobs)
+        self.setup = SetupRoutes(data)
+        super().__init__(server_address, _DashboardHandler)
 
 
-def versioned_static(html: str) -> str:
-    """Add each static file's content hash to its address in the page.
+class _DashboardHandler(BaseHTTPRequestHandler):
+    server: DashboardServer
 
-    A browser that saved a file from an older dashboard would otherwise keep showing the old look; a new
-    address after every change means it always fetches the current file.
-    """
-    for name in STATIC_TYPES:
-        digest = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:VERSION_LENGTH]
-        html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={digest}"')
-    return html
+    def log_message(self, format: str, *args: Any) -> None:
+        # Keep stdout clean for CLI usage and automated tests.
+        return
 
+    # ----------------------------------------------------------------- helpers
+    def _send_bytes(
+        self,
+        body: bytes,
+        content_type: str,
+        status: HTTPStatus = HTTPStatus.OK,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
 
-class BotHolder:
-    """The App the routes use. Saving settings swaps in a fresh one so new keys take effect at once."""
+    def _send_json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(raw, "application/json; charset=utf-8", status=status)
 
-    def __init__(self, bot: App) -> None:
-        self.bot = bot
+    def _is_own_page(self) -> bool:
+        """Refuse other websites: they can reach this address through the user's browser."""
+        host = self.headers.get("Host") or ""
+        if str(self.server.server_address[0]) in LOOPBACK and urlparse(f"//{host}").hostname not in LOOPBACK:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or urlparse(origin).netloc == host
 
+    def _refuse_other_sites(self) -> bool:
+        if self._is_own_page():
+            return False
+        # Windows cuts the connection, losing the answer, if a request's body is left unread. It is not looked at.
+        length = int(self.headers.get("Content-Length") or "0")
+        if 0 < length <= MAX_BODY_BYTES:
+            self.rfile.read(length)
+        self._send_json({"ok": False, "error": "Request came from another site"}, status=HTTPStatus.FORBIDDEN)
+        return True
 
-def create_app(
-    bot: App,
-    token: str,
-    reveal: Callable[[Path], None] = reveal_in_folder,
-    admin: Admin | None = None,
-) -> FastAPI:
-    holder = BotHolder(bot)
-    api = FastAPI(title="reels-bot dashboard", docs_url=None, redoc_url=None, openapi_url=None)
-    api.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS, www_redirect=False)
+    def _refuse_remote_setup(self, route: str) -> bool:
+        """Keys and sign-in stay on this computer, even when the dashboard is opened to the network."""
+        if not route.startswith("/api/setup") or self.client_address[0] in LOOPBACK:
+            return False
+        self._send_json({"ok": False, "error": "Setup only works on this computer"}, status=HTTPStatus.FORBIDDEN)
+        return True
 
-    @api.middleware("http")
-    async def security_headers(request: Request, call_next: Any) -> Response:
-        response: Response = await call_next(request)
-        for name, value in SECURITY_HEADERS.items():
-            response.headers.setdefault(name, value)
-        return response
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length") or "0")
+        if length <= 0:
+            return {}
+        if length > MAX_BODY_BYTES:
+            raise ValueError("Request body too large")
+        raw = self.rfile.read(length)
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON body must be an object")
+        return data
 
-    def require_token(request: Request) -> None:
-        sent = request.headers.get(TOKEN_HEADER, "")
-        if not hmac.compare_digest(sent.encode(), token.encode()):
-            raise HTTPException(403, "missing or wrong dashboard token; reload the page")
+    def _stream_media(self, path: Path) -> None:
+        size = path.stat().st_size
+        mime, _ = mimetypes.guess_type(path.name)
+        content_type = mime or "application/octet-stream"
+        range_header = self.headers.get("Range")
 
-    @api.get("/", response_class=HTMLResponse)
-    def page() -> str:
-        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", token)
-        return versioned_static(html)
+        start = 0
+        end = size - 1
+        status = HTTPStatus.OK
 
-    @api.get("/static/{name}")
-    def static(name: str) -> FileResponse:
-        if name not in STATIC_TYPES:  # fixed allow-list: no paths from the request reach the disk
-            raise HTTPException(404)
-        return FileResponse(STATIC / name, media_type=STATIC_TYPES[name])
+        if range_header:
+            match = _RANGE_RE.match(range_header.strip())
+            if match:
+                raw_start, raw_end = match.groups()
+                if raw_start:
+                    start = int(raw_start)
+                    end = int(raw_end) if raw_end else size - 1
+                elif raw_end:
+                    suffix = int(raw_end)
+                    start = max(0, size - suffix)
+                    end = size - 1
+                if start >= size or end < start:
+                    self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                end = min(end, size - 1)
+                status = HTTPStatus.PARTIAL_CONTENT
 
-    @api.get("/api/overview")
-    def overview() -> dict[str, Any]:
-        bot = holder.bot
-        return overview_of(bot)
+        length = max(0, end - start + 1)
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if status == HTTPStatus.PARTIAL_CONTENT:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "private, max-age=300")
+        self.end_headers()
 
-    @api.get("/api/videos")
-    def videos() -> list[dict[str, Any]]:
-        bot = holder.bot
-        return [video_row(bot, v) for v in bot.repo.recent_videos(VIDEO_LIMIT)]
-
-    @api.get("/media/{video_id}")
-    def media(video_id: int) -> FileResponse:
-        bot = holder.bot
-        path = render_path(bot, video_id)
-        if path is None:
-            raise HTTPException(404, "no rendered video")
-        return FileResponse(path, media_type="video/mp4")
-
-    @api.post("/api/videos/{video_id}/publish", dependencies=[Depends(require_token)])
-    def publish(video_id: int) -> dict[str, Any]:
-        bot = holder.bot
-        video = _video_or_404(bot, video_id)
-        if video.state == VideoState.POSTED.value:
-            raise HTTPException(409, "already posted")
-        if render_path(bot, video_id) is None:
-            raise HTTPException(409, "this video has no rendered file to post")
         try:
-            with file_lock(bot.s.settings.paths.locks / f"{PUBLISH_LOCK}.lock"):
-                results = bot.publisher.publish_video(bot.repo.get_video(video_id))
-        except LockBusy as exc:
-            raise HTTPException(409, "another upload is running; try again in a minute") from exc
-        log_event("dashboard_publish", video_id=video_id, results=results)
-        return {"results": results, "video": video_row(bot, bot.repo.get_video(video_id))}
+            with path.open("rb") as fh:
+                fh.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = fh.read(min(_CHUNK_SIZE, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
-    @api.post("/api/videos/{video_id}/reject", dependencies=[Depends(require_token)])
-    def reject(video_id: int) -> dict[str, Any]:
-        bot = holder.bot
-        video = _video_or_404(bot, video_id)
-        if video.state == VideoState.POSTED.value:
-            raise HTTPException(409, "already posted; remove it on the platform instead")
-        reason = "rejected by owner in the dashboard"
-        bot.repo.transition(video_id, VideoState.REJECTED, reason, reject_reason=reason)
-        log_event("dashboard_reject", video_id=video_id)
-        return {"video": video_row(bot, bot.repo.get_video(video_id))}
+    # ------------------------------------------------------------------ routes
+    def do_GET(self) -> None:
+        if self._refuse_other_sites():
+            return
+        parsed = urlparse(self.path)
+        route = parsed.path
+        qs = parse_qs(parsed.query)
 
-    @api.post("/api/videos/{video_id}/tiktok", dependencies=[Depends(require_token)])
-    def tiktok_kit(video_id: int) -> dict[str, Any]:
-        """Manual TikTok upload: TikTok's API only posts privately for unreviewed apps (see DECISIONS.md)."""
-        bot = holder.bot
-        video = _video_or_404(bot, video_id)
-        path = render_path(bot, video_id)
-        if path is None:
-            raise HTTPException(409, "this video has no rendered file to upload")
-        hashtags = bot.producer.hashtags_for(video)
-        caption = tiktok_caption(bot.producer.script_of(video).caption, hashtags, bool(bot.cfg.link_in_bio_url))
-        reveal(path)
-        log_event("dashboard_tiktok_kit", video_id=video_id)
-        return {"caption": caption, "upload_url": TIKTOK_UPLOAD_URL, "file": str(path)}
+        def q1(name: str) -> str | None:
+            vals = qs.get(name)
+            return vals[0] if vals else None
 
-    @api.post("/api/videos/{video_id}/tiktok/done", dependencies=[Depends(require_token)])
-    def tiktok_done(video_id: int) -> dict[str, Any]:
-        bot = holder.bot
-        _video_or_404(bot, video_id)
-        post = bot.repo.get_post(video_id, TIKTOK)
-        if post is None or post.status != "posted":
-            bot.repo.upsert_post(video_id, TIKTOK, status="posted", posted_at=bot.s.now(), error=None)
-            log_event("dashboard_tiktok_done", video_id=video_id)
-        return {"video": video_row(bot, bot.repo.get_video(video_id))}
+        def qint(name: str, default: int, *, lo: int = 1, hi: int = 500) -> int:
+            raw = q1(name)
+            if not raw:
+                return default
+            try:
+                return max(lo, min(hi, int(raw)))
+            except ValueError:
+                return default
 
-    @api.post("/api/resume", dependencies=[Depends(require_token)])
-    def resume() -> dict[str, Any]:
-        bot = holder.bot
-        bot.killswitch.resume()
-        log_event("dashboard_resume")
-        return overview_of(bot)
+        try:
+            if route in {"/", "/index.html"}:
+                html = UI_PATH.read_bytes()
+                self._send_bytes(html, "text/html; charset=utf-8")
+                return
 
-    if admin is not None:
-        from reels_bot.dashboard.admin import register
+            if route in SCRIPTS:
+                self._send_bytes(SCRIPTS[route].read_bytes(), "text/javascript; charset=utf-8")
+                return
 
-        register(api, admin, holder, require_token)
+            if self._refuse_remote_setup(route):
+                return
 
-    return api
+            if reply := self.server.controls.get(route) or self.server.setup.get(route):
+                self._send_json(*reply)
+                return
+
+            if route == "/api/overview":
+                payload = self.server.data.overview()
+                payload["system"]["desktop_mode"] = self.server.on_shutdown is not None
+                self._send_json(payload)
+                return
+
+            if route == "/api/videos":
+                videos = self.server.data.list_videos(
+                    state=q1("state"),
+                    fmt=q1("format"),
+                    query=q1("q"),
+                    limit=qint("limit", 100),
+                )
+                self._send_json({"videos": videos})
+                return
+
+            if match := _VIDEO_DETAIL_RE.match(route):
+                detail = self.server.data.video_detail(int(match.group(1)))
+                if detail is None:
+                    self._send_json({"error": "Video not found"}, status=HTTPStatus.NOT_FOUND)
+                else:
+                    self._send_json(detail)
+                return
+
+            if route == "/api/ideas":
+                ideas = self.server.data.list_ideas(
+                    status=q1("status"),
+                    source=q1("source"),
+                    query=q1("q"),
+                    limit=qint("limit", 200),
+                )
+                self._send_json({"ideas": ideas})
+                return
+
+            if route == "/api/posts":
+                self._send_json({"posts": self.server.data.list_posts(limit=qint("limit", 100))})
+                return
+
+            if route == "/api/logs":
+                logs = self.server.data.recent_logs(
+                    limit=qint("limit", 200),
+                    level=q1("level"),
+                    query=q1("q"),
+                )
+                self._send_json(logs)
+                return
+
+            if route == "/api/reports":
+                self._send_json({"reports": self.server.data.list_reports()})
+                return
+
+            if route == "/api/health-checks":
+                self._send_json({"checks": self.server.data.health_checks()})
+                return
+
+            if route == "/api/jobs":
+                self._send_json({**self.server.jobs.list_jobs(), **self.server.data.progress()})
+                return
+
+            if route == "/api/scheduler":
+                self._send_json(self.server.data.scheduler_status())
+                return
+
+            if match := _MEDIA_RE.match(route):
+                path = self.server.data.safe_media_path(int(match.group(1)), int(match.group(2)))
+                if path is None:
+                    self._send_json({"error": "Asset not found"}, status=HTTPStatus.NOT_FOUND)
+                else:
+                    self._stream_media(path)
+                return
+
+            self._send_json({"error": "Not found"}, status=HTTPStatus.NOT_FOUND)
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            self._send_json({"error": f"{type(exc).__name__}: {exc}"}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def do_POST(self) -> None:
+        if self._refuse_other_sites():
+            return
+        route = urlparse(self.path).path
+        try:
+            body = self._read_json_body()
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        try:
+            if self._refuse_remote_setup(route):
+                return
+
+            if reply := self.server.controls.post(route, body) or self.server.setup.post(route, body):
+                self._send_json(*reply)
+                return
+
+            if route == "/api/actions/resume":
+                self._send_json(self.server.data.resume_publishing())
+                return
+
+            if route == "/api/actions/pause":
+                kind = str(body.get("kind", "manual"))
+                reason = str(body.get("reason", ""))
+                self._send_json(self.server.data.pause_publishing(kind, reason))
+                return
+
+            if route == "/api/actions/retry-video":
+                ids = body.get("video_ids")
+                try:
+                    problem = self.server.data.retry_problem(ids) if isinstance(ids, list) else None
+                    res = {"ok": False, "error": problem} if problem else self.server.jobs.start("retry", body)
+                except ValueError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(res, status=HTTPStatus.OK if res.get("ok") else HTTPStatus.CONFLICT)
+                return
+
+            if route == "/api/actions/cleanup":
+                self._send_json(self.server.data.cleanup_work())
+                return
+
+            if route == "/api/actions/run-job":
+                command = str(body.get("command", "")).strip()
+                if not command:
+                    self._send_json({"ok": False, "error": "command is required"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                if command in PRODUCTION_COMMANDS and self.server.data.progress()["progress"]:
+                    self._send_json(
+                        {"ok": False, "error": "A run is already in progress. Wait for it or stop it first."},
+                        status=HTTPStatus.CONFLICT,
+                    )
+                    return
+                try:
+                    res = self.server.jobs.start(command, body)
+                except ValueError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                status = HTTPStatus.OK if res.get("ok") else HTTPStatus.CONFLICT
+                self._send_json(res, status=status)
+                return
+
+            if route == "/api/actions/cancel-job":
+                job_id = str(body.get("job_id", "")).strip()
+                if not job_id:
+                    self._send_json({"ok": False, "error": "job_id is required"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                res = self.server.jobs.cancel(job_id)
+                status = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
+                return
+
+            if route == "/api/actions/set-dry-run":
+                raw_enabled = body.get("dry_run")
+                if not isinstance(raw_enabled, bool):
+                    self._send_json({"ok": False, "error": "dry_run must be a boolean"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                res = self.server.data.set_dry_run(raw_enabled)
+                status = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST
+                self._send_json(res, status=status)
+                return
+
+            if route == "/api/actions/shutdown":
+                if self.server.on_shutdown is None:
+                    self._send_json(
+                        {"ok": False, "error": "Shutdown is only available in desktop app mode"},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                self._send_json({"ok": True, "message": "Shutting down reels-bot Studio..."})
+                self.server.on_shutdown()
+                return
+
+            self._send_json({"ok": False, "error": "Not found"}, status=HTTPStatus.NOT_FOUND)
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            self._send_json(
+                {"ok": False, "error": f"{type(exc).__name__}: {exc}"},
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
 
 
-# ---------------------------------------------------------------------- views
+def create_server(
+    data: DashboardData,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    *,
+    on_shutdown: Callable[[], None] | None = None,
+    jobs: JobRunner | None = None,
+) -> DashboardServer:
+    return DashboardServer((host, port), data, on_shutdown=on_shutdown, jobs=jobs)
 
 
-def _video_or_404(bot: App, video_id: int) -> Video:
+def serve_dashboard(
+    data: DashboardData,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    open_browser: bool = True,
+) -> None:
+    server = create_server(data, host=host, port=port)
+    url = f"http://{host}:{server.server_port}"
+    if open_browser:
+        webbrowser.open(url)
     try:
-        return bot.repo.get_video(video_id)
-    except KeyError as exc:
-        raise HTTPException(404, "no such video") from exc
-
-
-def render_path(bot: App, video_id: int) -> Path | None:
-    """The video's latest render, if it is still on disk. Paths come from the database, never the request."""
-    renders = bot.repo.assets(video_id, "render")
-    if not renders:
-        return None
-    path = Path(renders[-1].path)
-    return path if path.is_file() else None
-
-
-def overview_of(bot: App) -> dict[str, Any]:
-    state = bot.killswitch.state()
-    counts: dict[str, int] = {s.value: 0 for s in VideoState}
-    for video in bot.repo.videos_in(list(VideoState)):
-        counts[video.state] = counts.get(video.state, 0) + 1
-    usage = {u.service: {"service": u.service, "calls": u.calls, "errors": u.errors} for u in bot.repo.usage_for_day()}
-    gemini = usage.setdefault("gemini", {"service": "gemini", "calls": 0, "errors": 0})
-    gemini["limit"] = bot.cfg.gemini.max_calls_per_day
-    queue = sorted(bot.repo.videos_in([VideoState.QUEUED]), key=lambda v: (v.slot_at is None, v.slot_at))
-    return {
-        "dry_run": bot.cfg.dry_run,
-        "paused": state.paused,
-        "pause_reason": f"{state.kind}: {state.reason}" if state.paused else "",
-        "platforms": bot.cfg.platforms.enabled_names(),
-        "gate": {"min_avg": bot.cfg.quality.gate_min_avg, "min_single": bot.cfg.quality.gate_min_single},
-        "counts": counts,
-        "usage": sorted(usage.values(), key=lambda u: str(u["service"])),
-        "queue": [{"id": v.id, "slot_at": _iso(v.slot_at)} for v in queue],
-    }
-
-
-def video_row(bot: App, video: Video) -> dict[str, Any]:
-    script = json.loads(video.script_json) if video.script_json else {}
-    has_video = render_path(bot, video.id) is not None
-    return {
-        "id": video.id,
-        "title": script.get("title") or f"Video {video.id}",
-        "state": video.state,
-        "format": video.format,
-        "created_at": _iso(video.created_at),
-        "slot_at": _iso(video.slot_at),
-        "tools": bot.producer.brands_of(video),
-        "hashtags": bot.producer.hashtags_for(video) if script else [],
-        "hook": script.get("hook", ""),
-        "scores": _scores(bot, video.id),
-        "posts": _posts(bot, video.id),
-        "note": video.reject_reason or video.last_error or "",
-        "has_video": has_video,
-        "can_publish": has_video and video.state != VideoState.POSTED.value,
-        "can_reject": video.state not in (VideoState.POSTED.value, VideoState.REJECTED.value),
-        "tiktok_done": any(p["platform"] == TIKTOK and p["status"] == "posted" for p in _posts(bot, video.id)),
-    }
-
-
-def _scores(bot: App, video_id: int) -> dict[str, Any] | None:
-    rows = bot.repo.gate_scores(video_id)
-    if not rows:
-        return None
-    last = rows[-1]
-    values = {c: float(getattr(last, c)) for c in CRITERIA}
-    return {
-        **values,
-        "average": round(sum(values.values()) / len(values), 2),
-        "passed": last.passed,
-        "attempt": last.attempt,
-        "reasons": json.loads(last.reasons_json or "{}"),
-    }
-
-
-def _posts(bot: App, video_id: int) -> list[dict[str, Any]]:
-    out = []
-    for post in bot.repo.posts_for_video(video_id):
-        stat = bot.repo.get_stat(post.id, "7d") or bot.repo.get_stat(post.id, "48h")
-        out.append(
-            {
-                "platform": post.platform,
-                "status": post.status,
-                "url": post.url,
-                "posted_at": _iso(post.posted_at),
-                "views": stat.views if stat else None,
-                "likes": stat.likes if stat else None,
-                "error": post.error,
-            }
-        )
-    return out
-
-
-def _iso(value: Any) -> str | None:
-    return value.isoformat() if value is not None else None
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

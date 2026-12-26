@@ -145,7 +145,7 @@ function Initialize-Files {
     $envFile = Join-Path $Root ".env"
     if (-not (Test-Path $envFile)) {
         Copy-Item (Join-Path $Root ".env.example") $envFile
-        Say "Created .env. Add your keys on the dashboard's Setup page."
+        Say "Created .env. Add your keys on the dashboard's Accounts & Keys page."
     }
     New-Item -ItemType Directory -Force (Join-Path $Root "data\logs") | Out-Null
 }
@@ -179,9 +179,9 @@ try {
 
     Step "Starting the dashboard"
     $env:REELS_BOT_HOME = $Root
-    $openFlag = if ($NoBrowser) { "--no-open" } else { "--open" }
+    $openFlag = @(if ($NoBrowser) { "--no-open" })
     # python -m (not reels-bot.exe) so a later package update never finds the exe locked by the dashboard.
-    & $Python -m reels_bot.cli dashboard --port $Port $openFlag
+    & $Python -m reels_bot.cli dashboard --port $Port @openFlag
     exit $LASTEXITCODE
 } catch {
     Write-Host ""

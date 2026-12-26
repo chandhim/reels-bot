@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
@@ -19,6 +20,8 @@ auth_app = typer.Typer(add_completion=False, help="One-time sign-in for each pla
 app.add_typer(auth_app, name="auth")
 
 T = TypeVar("T")
+PRODUCTION_LOCK = "produce"  # produce, run-once and retry all change the same videos
+LOCK_POLL_S = 3.0
 
 
 def project_root() -> Path:
@@ -41,17 +44,26 @@ def _app_for(settings: Settings):  # type: ignore[no-untyped-def]
     from reels_bot.services import build_services
 
     repo = Repo.open(settings.paths.db)
-    return App(build_services(settings, repo))
+    services = build_services(settings, repo)
+    services.progress.echo = typer.echo
+    return App(services)
 
 
-def _locked(settings: Settings, name: str, fn: Callable[[], T]) -> T:
-    try:
-        with file_lock(settings.paths.locks / f"{name}.lock"):
-            return fn()
-    except LockBusy as exc:
-        log_event("lock_busy", command=name)
-        typer.echo(f"Skipped: {exc}")
-        raise typer.Exit(0) from exc
+def _locked(settings: Settings, name: str, fn: Callable[[], T], *, wait: bool = False) -> T:
+    announced = False
+    while True:
+        try:
+            with file_lock(settings.paths.locks / f"{name}.lock"):
+                return fn()
+        except LockBusy as exc:
+            if not wait:
+                log_event("lock_busy", command=name)
+                typer.echo(f"Skipped: {exc}")
+                raise typer.Exit(0) from exc
+        if not announced:
+            typer.echo("Waiting for the current run to finish...")
+            announced = True
+        time.sleep(LOCK_POLL_S)
 
 
 @app.command()
@@ -165,10 +177,59 @@ def produce(
         refresh_meta_tokens(HttpClient(bot.repo), TokenStore(settings.paths.tokens), bot.s.alerter)
         videos = bot.produce(count)
         bot.cleanup()
-        for v in videos:
-            typer.echo(f"video {v.id}: {v.state}" + (f" ({v.reject_reason})" if v.reject_reason else ""))
+        if not videos:
+            typer.echo("No video was made: the queue is already full or no usable ideas were found.")
 
-    _locked(settings, "produce", run)
+    _locked(settings, PRODUCTION_LOCK, run)
+
+
+@app.command()
+def retry(video_ids: list[int] = typer.Argument(..., help="Video ids to restart.")) -> None:
+    """Restart failed, rejected or interrupted videos and run them through to the queue."""
+    settings = _settings()
+
+    def run() -> None:
+        _app_for(settings).retry(video_ids)
+
+    _locked(settings, PRODUCTION_LOCK, run, wait=True)
+
+
+@app.command()
+def make(
+    idea_ids: list[int] = typer.Argument(..., help="Idea ids: 1, or 2-3 for formats that compare tools."),
+    fmt: str = typer.Option("tool_spotlight", "--format", help="Video format."),
+    voice: str | None = typer.Option(None, "--voice", help="A voice from config.yaml (default: next in turn)."),
+) -> None:
+    """Make one video from ideas you choose."""
+    settings = _settings()
+
+    def run() -> None:
+        try:
+            _app_for(settings).make(idea_ids, fmt, voice)
+        except ValueError as exc:
+            typer.secho(str(exc), fg=typer.colors.RED, err=True)
+            raise typer.Exit(2) from exc
+
+    _locked(settings, PRODUCTION_LOCK, run, wait=True)
+
+
+@app.command()
+def publish(video_id: int = typer.Argument(..., help="Queued video to post now.")) -> None:
+    """Post one queued video now, whatever its slot."""
+    settings = _settings()
+
+    def run() -> None:
+        try:
+            results = _app_for(settings).publish(video_id)
+        except ValueError as exc:
+            typer.secho(str(exc), fg=typer.colors.RED, err=True)
+            raise typer.Exit(2) from exc
+        for platform, outcome in results.items():
+            typer.echo(f"{platform}: {outcome}")
+        if "failed" in results.values():
+            raise typer.Exit(1)
+
+    _locked(settings, "publish-due", run, wait=True)
 
 
 @app.command("publish-due")
@@ -209,59 +270,7 @@ def run_once(
         for platform, outcome in results.items():
             typer.echo(f"{platform}: {outcome}")
 
-    _locked(settings, "run-once", run)
-
-
-@app.command()
-def dashboard(
-    port: int = typer.Option(8765, help="Local port (the dashboard only listens on 127.0.0.1)."),
-    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open the dashboard in your browser."),
-) -> None:
-    """Open the local admin dashboard: videos, jobs, keys, settings, sign-in and the schedule."""
-    import secrets
-    import threading
-    import webbrowser
-
-    try:
-        import uvicorn
-
-        from reels_bot.dashboard.admin import Admin
-        from reels_bot.dashboard.jobs import JobRunner
-        from reels_bot.dashboard.server import create_app
-        from reels_bot.dashboard.signin import SignIn
-    except ImportError as exc:
-        typer.secho('The dashboard needs extra packages: pip install -e ".[dashboard]"', fg=typer.colors.RED)
-        raise typer.Exit(2) from exc
-
-    url = f"http://127.0.0.1:{port}/"
-    if _port_in_use(port):
-        typer.echo(f"The dashboard is already running: {url}")
-        if open_browser:
-            webbrowser.open(url)
-        return
-
-    settings = _settings()
-    root = project_root()
-    admin = Admin(
-        root=root,
-        jobs=JobRunner(root, settings.paths.logs / "jobs"),
-        signin=SignIn(),
-        rebuild=lambda: _app_for(load_settings(root)),
-    )
-    api = create_app(_app_for(settings), secrets.token_urlsafe(24), admin=admin)
-    typer.echo(f"Dashboard: {url}")
-    typer.echo("Keep this window open while you use reels-bot. Close it (or press Ctrl+C) to stop.")
-    if open_browser:
-        threading.Timer(1.0, webbrowser.open, [url]).start()
-    uvicorn.run(api, host="127.0.0.1", port=port, log_level="warning")
-
-
-def _port_in_use(port: int) -> bool:
-    import socket
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.5)
-        return sock.connect_ex(("127.0.0.1", port)) == 0
+    _locked(settings, PRODUCTION_LOCK, run)
 
 
 @app.command("collect-stats")
@@ -321,11 +330,50 @@ def resume() -> None:
     typer.echo("Publishing resumed." if lifted else "Publishing was not paused.")
 
 
+@app.command("import-history")
+def import_history_cmd(folder: Path = typer.Argument(..., help="Folder of the other reels-bot copy.")) -> None:
+    """Copy posted videos from another copy of reels-bot, so their tools are not covered again."""
+    from reels_bot.ops.history_import import import_history
+
+    settings = _settings()
+    try:
+        added = import_history(Repo.open(settings.paths.db), folder / "data" / "reels.db")
+    except ValueError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED)
+        raise typer.Exit(2) from exc
+    typer.echo(f"Imported {len(added)} posted video(s).")
+
+
 @app.command()
 def cleanup() -> None:
     """Delete work folders 7 days after posting."""
     settings = _settings()
     typer.echo(f"Removed {_app_for(settings).cleanup()} work folder(s).")
+
+
+@app.command("add-music")
+def add_music() -> None:
+    """Add six starter background tracks (made on this computer, free of any rights) to assets/music/."""
+    from reels_bot.render.starter_music import add_starter_music
+
+    made = add_starter_music(_settings().paths.music)
+    typer.echo(f"Added {len(made)} track(s) to assets/music/." if made else "The starter tracks are already there.")
+
+
+@app.command()
+def dashboard(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address (default: localhost only)."),
+    port: int = typer.Option(8765, "--port", help="Port to listen on."),
+    no_open: bool = typer.Option(False, "--no-open", help="Do not open a browser tab automatically."),
+) -> None:
+    """Launch the local web admin dashboard."""
+    from reels_bot.dashboard import DashboardData, serve_dashboard
+
+    settings = _settings()
+    repo = Repo.open(settings.paths.db)
+    data = DashboardData(settings, repo)
+    typer.echo(f"Starting reels-bot Admin Dashboard at http://{host}:{port}  (Ctrl+C to stop)")
+    serve_dashboard(data, host=host, port=port, open_browser=not no_open)
 
 
 if __name__ == "__main__":  # pragma: no cover

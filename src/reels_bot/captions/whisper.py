@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from reels_bot.interfaces import Word
+from reels_bot.ops.proc import NO_WINDOW
 
 SAMPLE_RATE = 16_000  # what Whisper models expect
 DECODE_TIMEOUT_S = 300
@@ -28,7 +29,9 @@ def decode_audio(path: Path, ffmpeg: str = "ffmpeg") -> Any:
     exe = shutil.which(ffmpeg) or ffmpeg
     args = [exe, "-nostdin", "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"]
     try:
-        result = subprocess.run(args, capture_output=True, timeout=DECODE_TIMEOUT_S, check=False)
+        result = subprocess.run(
+            args, capture_output=True, timeout=DECODE_TIMEOUT_S, check=False, creationflags=NO_WINDOW
+        )
     except FileNotFoundError as exc:
         raise CaptionError("ffmpeg is not installed or not on PATH") from exc
     if result.returncode != 0:

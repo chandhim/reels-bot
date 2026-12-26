@@ -11,12 +11,13 @@ from reels_bot.db.repo import Repo
 from reels_bot.formats import FORMATS
 from reels_bot.ideas.sources import domain_of
 from reels_bot.interfaces import LLM, Candidate, IdeaSource, PageLoader
-from reels_bot.ops.log import log_event
+from reels_bot.ops.log import QuotaExceeded, log_event
 from reels_bot.record.detect import blocked_reason
 from reels_bot.script import prompts
 
 AFFILIATE_BONUS = 1.0
 SCORE_PAGE_CHARS = 3000
+DEMO_WEIGHT = 2  # videos that only scroll past a homepage fail the score gate, however new the tool is
 
 SCORE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -161,7 +162,8 @@ class IdeaService:
             self.repo.update_idea(idea.id, category=category)
             self._skip(idea, f"blocked category: {category}")
             return None
-        score = (clamp(result.get("novelty")) + clamp(result.get("demo")) + clamp(result.get("appeal"))) / 3
+        demo = clamp(result.get("demo")) * DEMO_WEIGHT
+        score = (clamp(result.get("novelty")) + demo + clamp(result.get("appeal"))) / (2 + DEMO_WEIGHT)
         if affiliate_for(final_domain or idea.domain, self.config.affiliates):
             score += AFFILIATE_BONUS
         score += self.category_bonus.get(category, 0.0)
@@ -179,6 +181,8 @@ class IdeaService:
         for idea in ideas:
             try:
                 score = self.evaluate(idea)
+            except QuotaExceeded:
+                raise  # the idea is fine: leave it, and the rest, for the next run
             except Exception as exc:
                 self._skip(idea, f"scoring failed: {str(exc)[:200]}")
                 continue

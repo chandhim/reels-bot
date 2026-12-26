@@ -10,6 +10,7 @@ from reels_bot.http import HttpClient
 from reels_bot.interfaces import PostMetrics, PublishError, PublishRequest, PublishResult, RemoteStatus
 from reels_bot.ops.log import log_event
 from reels_bot.ops.tokens import TokenStore
+from reels_bot.publish.common import mentions_video
 from reels_bot.publish.meta import IG_GRAPH, meta_call
 
 TOKEN_NAME = "instagram"
@@ -169,7 +170,6 @@ class InstagramClient:
 
     def find_existing(self, request: PublishRequest) -> PublishResult | None:
         token, user_id = self._token()
-        marker = f"utm_content={request.video_id}"
         data = self._call(
             "media.list",
             "GET",
@@ -178,7 +178,7 @@ class InstagramClient:
             params={"fields": "id,caption,permalink", "limit": 15},
         )
         for item in data.get("data", []):
-            if marker in str(item.get("caption", "")):
+            if mentions_video(item.get("caption"), request.video_id):
                 return PublishResult(str(item["id"]), str(item.get("permalink", "")))
         return None
 

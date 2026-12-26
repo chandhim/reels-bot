@@ -86,7 +86,15 @@ class Env:
 def base_config(**updates: Any) -> AppConfig:
     config = load_app_config(ROOT / "config.yaml")
     data = config.model_dump()
-    data.update({"dry_run": False, "formats": ["tool_spotlight"], "posts_per_day": 1})
+    data.update(
+        {
+            "dry_run": False,
+            "review_scripts": False,
+            "require_approval": False,
+            "formats": ["tool_spotlight"],
+            "posts_per_day": 1,
+        }
+    )
     data["gemini"] = {
         "text_model": "fake-text",
         "judge_model": "fake-judge",

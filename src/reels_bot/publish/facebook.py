@@ -7,6 +7,7 @@ from typing import Any
 from reels_bot.http import HttpClient
 from reels_bot.interfaces import PostMetrics, PublishError, PublishRequest, PublishResult, RemoteStatus
 from reels_bot.ops.tokens import TokenStore
+from reels_bot.publish.common import mentions_video
 from reels_bot.publish.meta import FB_GRAPH, GRAPH_VERSION, meta_call
 
 TOKEN_NAME = "facebook"
@@ -89,7 +90,6 @@ class FacebookClient:
         if not self.page_id:
             return None
         token = self._token()
-        marker = f"utm_content={request.video_id}"
         data = meta_call(
             self.http,
             "facebook",
@@ -99,7 +99,7 @@ class FacebookClient:
             params={"fields": "id,description,permalink_url", "limit": 15, "access_token": token},
         )
         for item in data.get("data", []):
-            if marker in str(item.get("description", "")):
+            if mentions_video(item.get("description"), request.video_id):
                 link = str(item.get("permalink_url", ""))
                 if link.startswith("/"):
                     link = "https://www.facebook.com" + link

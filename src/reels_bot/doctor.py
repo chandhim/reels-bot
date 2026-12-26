@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from reels_bot.config import ConfigError, Settings, load_settings
+from reels_bot.ops.proc import NO_WINDOW
 from reels_bot.ops.tokens import TokenStore, days_left
 
 WINDOWS_ESPEAK = Path(r"C:\Program Files\eSpeak NG\espeak-ng.exe")
@@ -30,7 +31,9 @@ def _version(cmd: list[str]) -> str | None:
     if not exe:
         return None
     try:
-        out = subprocess.run([exe, *cmd[1:]], capture_output=True, text=True, timeout=20, check=False)
+        out = subprocess.run(
+            [exe, *cmd[1:]], capture_output=True, text=True, timeout=20, check=False, creationflags=NO_WINDOW
+        )
     except (OSError, subprocess.TimeoutExpired):
         return None
     return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else ""
@@ -201,10 +204,10 @@ def check_settings(settings: Settings) -> list[Check]:
     tracks = [p for p in paths.music.glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg", ".aac"}]
     out.append(
         Check(
-            "Music tracks (15-20)",
+            "Music tracks (6 or more)",
             len(tracks) >= 6,
             f"{len(tracks)} found",
-            "Download 'no attribution required' tracks from the YouTube Audio Library into assets/music/.",
+            "Run `reels-bot add-music`, or put 'no attribution required' YouTube Audio Library tracks there.",
         )
     )
     out.append(

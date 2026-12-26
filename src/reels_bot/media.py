@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from reels_bot.interfaces import ProbeInfo
+from reels_bot.ops.proc import NO_WINDOW
 
 FPS = 30
 WIDTH, HEIGHT = 1080, 1920
@@ -28,7 +29,9 @@ class MediaError(RuntimeError):
 
 def _run(args: list[str], timeout: int = FFMPEG_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout, check=False, creationflags=NO_WINDOW
+        )
     except FileNotFoundError as exc:
         raise MediaError(f"{args[0]} is not installed or not on PATH") from exc
     if result.returncode != 0:
@@ -94,44 +97,6 @@ class FFmpeg:
                 str(dst),
             ]
         )
-
-    def frames_to_video(self, frames: list[tuple[Path, float]], dst: Path) -> None:
-        """Join still frames, each shown for its duration, into a 30 fps 1080x1920 H.264 clip."""
-        if not frames:
-            raise MediaError("no frames to encode")
-        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
-            for path, seconds in frames:
-                fh.write(f"file '{path.resolve().as_posix()}'\nduration {seconds:.6f}\n")
-            fh.write(f"file '{frames[-1][0].resolve().as_posix()}'\n")  # concat ignores the last duration otherwise
-            list_path = Path(fh.name)
-        try:
-            _run(
-                [
-                    self.ffmpeg,
-                    "-y",
-                    "-f",
-                    "concat",
-                    "-safe",
-                    "0",
-                    "-i",
-                    str(list_path),
-                    "-t",
-                    f"{sum(seconds for _, seconds in frames):.3f}",  # the repeated last frame is only a terminator
-                    "-vf",
-                    VERTICAL_FILTER,
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    X264_PRESET,
-                    "-crf",
-                    str(CRF),
-                    "-movflags",
-                    "+faststart",
-                    str(dst),
-                ]
-            )
-        finally:
-            list_path.unlink(missing_ok=True)
 
     def trim(self, src: Path, dst: Path, max_s: float) -> None:
         vf = VERTICAL_FILTER

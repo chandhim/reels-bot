@@ -7,6 +7,7 @@ authors = [{ name = "Manula Chandupa", email = "iit22011@std.uwu.ac.lk" }]
 requires-python = ">=3.11"
 dependencies = [
     "typer>=0.12",
+    "numpy>=1.26",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
     "pyyaml>=6.0",
@@ -20,15 +21,17 @@ dependencies = [
 # Heavy or account-bound integrations are optional so the offline test suite stays light.
 gemini = ["google-genai>=1.0"]
 youtube = ["google-api-python-client>=2.130", "google-auth-oauthlib>=1.2", "google-auth>=2.30"]
-record = ["playwright>=1.45"]
+record = ["playwright>=1.48"]
 voice = ["kokoro>=0.9", "soundfile>=0.12"]
 captions = ["faster-whisper>=1.0"]
-dashboard = ["fastapi>=0.115", "uvicorn>=0.30", "ruamel.yaml>=0.18"]
-all = ["reels-bot[gemini,youtube,record,voice,captions,dashboard]"]
+all = ["reels-bot[gemini,youtube,record,voice,captions]"]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "types-PyYAML"]
 
 [project.scripts]
 reels-bot = "reels_bot.cli:app"
+
+[project.gui-scripts]
+reels-bot-studio = "reels_bot.desktop:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -60,6 +63,6 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = [
     "google.*", "googleapiclient.*", "google_auth_oauthlib.*", "playwright.*",
-    "kokoro.*", "soundfile.*", "faster_whisper.*", "numpy.*", "uvicorn.*",
+    "kokoro.*", "soundfile.*", "faster_whisper.*", "numpy.*",
 ]
 ignore_missing_imports = true

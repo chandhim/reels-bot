@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 # ---------------------------------------------------------------- data types
 
@@ -29,6 +30,34 @@ class PageSnapshot:
 
 
 @dataclass(frozen=True)
+class ToolTrial:
+    """A tool on the product's site that worked with sample input, and what the page then showed."""
+
+    url: str
+    label: str  # of the input
+    value: str  # the sample typed into it
+    button: str  # pressed afterwards; empty when the result appears by itself
+    results: list[str]
+
+    def facts(self) -> str:
+        pressed = f' and pressed "{self.button}"' if self.button else ""
+        shown = "\n".join(f"- {r}" for r in self.results)
+        return (
+            f'We opened {self.url}, typed "{self.value}" into "{self.label}"{pressed}. The page then showed:\n{shown}'
+        )
+
+
+@dataclass(frozen=True)
+class Stop:
+    """One section of a page to film while the voice talks about it."""
+
+    target: str  # phrase copied from the page
+    narration: str  # used to find a fitting section when the phrase is gone
+    hold_s: float
+    trial: ToolTrial | None = None  # use this tool instead of showing the section
+
+
+@dataclass(frozen=True)
 class PointTiming:
     index: int
     start_s: float
@@ -37,10 +66,35 @@ class PointTiming:
 
 
 @dataclass(frozen=True)
+class Focus:
+    """From `at_s` on, the close-up is centred here (parts of the filmed page, 0 to 1); zoom 1 is the whole page."""
+
+    at_s: float
+    x: float
+    y: float
+    zoom: float
+
+
+@dataclass(frozen=True)
+class Action:
+    """Something the bot did on the page while filming."""
+
+    kind: str  # demo | tap | point | type | result
+    start_s: float
+    end_s: float
+
+
+@dataclass(frozen=True)
 class RecordingResult:
     path: Path
     duration_s: float
     points: list[PointTiming]
+    events: list[Action] = field(default_factory=list)
+    focus: list[Focus] = field(default_factory=list)
+
+    @property
+    def actions(self) -> list[str]:
+        return [e.kind for e in self.events]
 
 
 @dataclass(frozen=True)
@@ -88,6 +142,7 @@ class PublishRequest:
     tags: list[str]
     ai_label: bool
     link: str
+    thumbnail: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +181,10 @@ class PageBlocked(RuntimeError):
     """The page needs a login, shows a CAPTCHA/bot check, or is mostly blank (FR-REC-4)."""
 
 
+class ToolNotShown(RuntimeError):
+    """The tool did not show on camera what the script says about it."""
+
+
 # ---------------------------------------------------------------- protocols
 
 
@@ -149,8 +208,12 @@ class PageLoader(Protocol):
     def load(self, url: str) -> PageSnapshot: ...
 
 
+class ToolFinder(Protocol):
+    def find(self, page: PageSnapshot) -> ToolTrial | None: ...
+
+
 class Recorder(Protocol):
-    def record(self, url: str, targets: list[str], out_dir: Path) -> RecordingResult: ...
+    def record(self, url: str, stops: list[Stop], out_dir: Path, intro_s: float) -> RecordingResult: ...
 
 
 class TTS(Protocol):
@@ -163,8 +226,6 @@ class Media(Protocol):
     def to_vertical(self, src: Path, dst: Path, start_s: float = 0.0) -> None: ...
 
     def trim(self, src: Path, dst: Path, max_s: float) -> None: ...
-
-    def frames_to_video(self, frames: list[tuple[Path, float]], dst: Path) -> None: ...
 
     def concat_audio(self, parts: list[Path], dst: Path) -> None: ...
 
@@ -188,7 +249,15 @@ class Transcriber(Protocol):
 
 
 class Renderer(Protocol):
-    def render(self, composition: str, props_path: Path, out_path: Path) -> None: ...
+    def render(
+        self,
+        composition: str,
+        props_path: Path,
+        out_path: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> None: ...
+
+    def still(self, composition: str, props_path: Path, out_path: Path) -> None: ...
 
 
 class Publisher(Protocol):
@@ -201,6 +270,13 @@ class Publisher(Protocol):
     def find_existing(self, request: PublishRequest) -> PublishResult | None:
         """Look for a post of this video made by an interrupted earlier run (AT-2)."""
         ...
+
+
+@runtime_checkable
+class ThumbnailPublisher(Protocol):
+    """A platform that takes a cover image after the upload; the others show the video's first frame."""
+
+    def set_thumbnail(self, remote_id: str, path: Path) -> None: ...
 
 
 class StatsSource(Protocol):

@@ -2,7 +2,7 @@ import React from 'react';
 import {
   AbsoluteFill,
   Audio,
-  OffthreadVideo,
+  Easing,
   Sequence,
   interpolate,
   spring,
@@ -10,280 +10,246 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import type {CaptionGroup, Layer, Shot, Theme, VideoProps} from './types';
+import {Captions, SpokenText} from './captions';
+import {BrandTag} from './brand';
+import {Backdrop, BrowserCard, toFrames} from './footage';
+import type {CaptionWord, Shot, Theme, Tool, VideoProps} from './types';
 
-// Titles live in their own band above the website, so they never cover the page's own text.
-const BAND_PX = 330;
+const LEFT = 65; // 6% of the width
+const TEXT_WIDTH = 853; // up to the right 15%, which the apps cover with buttons (FR-RND-4)
+const CARD = {left: 40, width: 1000};
+const HOOK_CARD_TOP = 690;
+const POINT_CARD_TOP = 340;
+const OUTRO_CARD_TOP = 1010;
+const CARD_BOTTOM = 1870;
+// The tool being talked about gets the big window. The captions run through the gap, so they cover neither page.
+const SPLIT = [
+  {top: 330, height: 890},
+  {top: 1384, height: CARD_BOTTOM - 1384},
+];
+const MUSIC_FADE_S = 1;
+const HOOK_FITS = 44; // letters that fit at full size
 
-const toFrames = (seconds: number, fps: number) => Math.max(0, Math.round(seconds * fps));
+/** Long openings are written smaller, or they would run into the browser window below. */
+const hookSize = (text: string, theme: Theme) =>
+  Math.round(theme.hookSize * Math.min(1, Math.sqrt(HOOK_FITS / text.length)));
 
-const Footage: React.FC<{layer: Layer; zoom: boolean; style?: React.CSSProperties; anchorTop?: boolean}> = ({
-  layer,
-  zoom,
-  style,
-  anchorTop = false,
+const HookText: React.FC<{shot: Shot; words: CaptionWord[]; theme: Theme; brand: string}> = ({
+  shot, words, theme, brand,
 }) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  // Starts almost full size: the first frame is also the cover people see while scrolling.
+  const pop = spring({frame, fps, config: {damping: 13, stiffness: 160}});
+  return (
+    <div
+      style={{
+        position: 'absolute', top: 150, left: LEFT, width: TEXT_WIDTH, height: HOOK_CARD_TOP - 200,
+        display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 22,
+        transform: `scale(${0.94 + 0.06 * pop})`, transformOrigin: 'left center',
+      }}
+    >
+      <BrandTag brand={brand} theme={theme} />
+      <SpokenText text={shot.text} words={words} theme={theme} size={hookSize(shot.text, theme)} />
+    </div>
+  );
+};
+
+const PointHeader: React.FC<{shot: Shot; total: number; theme: Theme}> = ({shot, total, theme}) => {
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
-  // FR-RND-3: slow zoom and pan on each highlighted section.
-  const scale = zoom ? interpolate(frame, [0, durationInFrames], [1.0, 1.12], {extrapolateRight: 'clamp'}) : 1;
-  const panY = zoom ? interpolate(frame, [0, durationInFrames], [0, -40], {extrapolateRight: 'clamp'}) : 0;
+  const slide = spring({frame, fps, config: {damping: 17, stiffness: 140}});
+  const index = shot.point_index ?? 0;
+  const fill = interpolate(frame, [0, durationInFrames], [0, 100], {extrapolateRight: 'clamp'});
   return (
-    <AbsoluteFill style={{overflow: 'hidden', ...style}}>
-      <OffthreadVideo
-        src={staticFile(layer.src)}
-        muted
-        trimBefore={toFrames(layer.src_from, fps)}
-        playbackRate={layer.playback_rate}
-        style={{
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          objectPosition: anchorTop ? 'center top' : 'center center',
-          transformOrigin: 'center 40%',
-          transform: `scale(${scale}) translateY(${panY}px)`,
-        }}
-      />
-    </AbsoluteFill>
-  );
-};
-
-const BigText: React.FC<{text: string; theme: Theme}> = ({text, theme}) => {
-  const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  const pop = spring({frame, fps, config: {damping: 14, stiffness: 120}});
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        top: '24%',
-        left: '6%',
-        width: '79%', // stays clear of the right 15% (FR-RND-4)
-        fontFamily: theme.font,
-        fontSize: theme.hookSize,
-        fontWeight: 900,
-        lineHeight: 1.1,
-        color: theme.text,
-        textShadow: '0 6px 24px rgba(0,0,0,0.7)',
-        transform: `scale(${0.85 + 0.15 * pop})`,
-        opacity: pop,
-      }}
-    >
-      {text}
-    </div>
-  );
-};
-
-const PointText: React.FC<{text: string; index: number | null; theme: Theme}> = ({text, index, theme}) => {
-  const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  const slide = spring({frame, fps, config: {damping: 16}});
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 112,
-        left: '6%',
-        maxWidth: '79%',
-        padding: '14px 26px',
-        borderRadius: 16,
-        background: 'rgba(255,255,255,0.06)',
-        borderLeft: `10px solid ${theme.accent}`,
-        fontFamily: theme.font,
-        fontSize: 54,
-        lineHeight: 1.12,
-        fontWeight: 800,
-        color: theme.text,
-        transform: `translateX(${(1 - slide) * -120}px)`,
-        opacity: slide,
-      }}
-    >
-      {index !== null ? <span style={{color: theme.accent, marginRight: 16}}>{index + 1}.</span> : null}
-      {text}
-    </div>
-  );
-};
-
-const Band: React.FC<{theme: Theme}> = ({theme}) => (
-  <div style={{position: 'absolute', top: 0, left: 0, right: 0, height: BAND_PX, background: '#000'}}>
-    <div style={{position: 'absolute', inset: 0, background: theme.panel}} />
-    <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, background: theme.accent}} />
-  </div>
-);
-
-const Scrim: React.FC = () => (
-  <AbsoluteFill
-    style={{background: 'linear-gradient(180deg, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.2) 100%)'}}
-  />
-);
-
-const ShotView: React.FC<{shot: Shot; theme: Theme; tools: VideoProps['tools']}> = ({shot, theme, tools}) => {
-  if (shot.kind === 'split') {
-    return (
-      <AbsoluteFill style={{background: '#000'}}>
-        {shot.layers.slice(0, 2).map((layer, i) => (
-          <div
-            key={i}
-            style={{
-              position: 'absolute',
-              left: 0,
-              width: '100%',
-              top: i === 0 ? BAND_PX : BAND_PX + (1920 - BAND_PX) / 2,
-              height: (1920 - BAND_PX) / 2,
-              overflow: 'hidden',
-              outline: shot.active_layer === i ? `8px solid ${theme.accent}` : 'none',
-              outlineOffset: -8,
-              opacity: shot.active_layer === null || shot.active_layer === i ? 1 : 0.55,
-            }}
-          >
-            <Footage layer={layer} zoom={false} />
+    <div style={{position: 'absolute', top: 118, left: LEFT, width: TEXT_WIDTH}}>
+      <div style={{display: 'flex', gap: 12, marginBottom: 22}}>
+        {Array.from({length: total}, (_, i) => (
+          <div key={i} style={{flex: 1, height: 9, borderRadius: 9, background: 'rgba(255,255,255,0.22)', overflow: 'hidden'}}>
             <div
-              style={{
-                position: 'absolute',
-                left: '6%',
-                bottom: 24,
-                padding: '8px 18px',
-                borderRadius: 12,
-                background: theme.panel,
-                color: theme.text,
-                fontFamily: theme.font,
-                fontSize: 40,
-                fontWeight: 800,
-              }}
-            >
-              {tools[i]?.name ?? ''}
-            </div>
+              style={{height: '100%', borderRadius: 9, background: theme.accent, width: `${i < index ? 100 : i === index ? fill : 0}%`}}
+            />
           </div>
         ))}
-        <Band theme={theme} />
-        <PointText text={shot.text} index={shot.point_index} theme={theme} />
-      </AbsoluteFill>
-    );
-  }
-  if (shot.kind === 'broll') {
-    return (
-      <AbsoluteFill>
-        <Footage layer={shot.layers[0]} zoom={false} />
-        <Scrim />
-        <BigText text={shot.text} theme={theme} />
-      </AbsoluteFill>
-    );
-  }
-  if (shot.point_index === null) {
-    // Hook and CTA: full-frame page under a dark scrim, so white text reads on light websites.
-    return (
-      <AbsoluteFill>
-        <Footage layer={shot.layers[0]} zoom={false} />
-        <Scrim />
-        <BigText text={shot.text} theme={theme} />
-      </AbsoluteFill>
-    );
-  }
-  return (
-    <AbsoluteFill style={{background: '#000'}}>
-      <Footage layer={shot.layers[0]} zoom={shot.zoom} anchorTop style={{top: BAND_PX, height: 1920 - BAND_PX}} />
-      <Band theme={theme} />
-      <PointText text={shot.text} index={shot.point_index} theme={theme} />
-    </AbsoluteFill>
-  );
-};
-
-const Captions: React.FC<{groups: CaptionGroup[]; theme: Theme; safe: VideoProps['safeZone']}> = ({
-  groups,
-  theme,
-  safe,
-}) => {
-  const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  const t = frame / fps;
-  const group = groups.find((g) => t >= g.start && t < g.end);
-  if (!group) return null;
-  const pop = spring({frame: frame - Math.round(group.start * fps), fps, config: {damping: 15, stiffness: 220}});
-  const current = group.words.reduce((last, w, i) => (t >= w.start ? i : last), 0);
-  // FR-RND-4: never in the bottom 20% or the right 15% of the frame.
-  const maxBottom = 100 - safe.bottomPct;
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        top: `${safe.captionTopPct}%`,
-        left: `${safe.captionLeftPct}%`,
-        width: `${100 - safe.captionLeftPct - safe.rightPct}%`,
-        maxHeight: `${maxBottom - safe.captionTopPct}%`,
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'flex-start',
-      }}
-    >
+      </div>
       <div
         style={{
-          // A dark pill keeps white captions readable on bright websites.
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-          columnGap: 20,
-          padding: '14px 30px 18px',
-          borderRadius: 26,
-          background: 'rgba(0,0,0,0.74)',
-          boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
-          fontFamily: theme.font,
-          fontSize: 74,
-          fontWeight: 900,
-          lineHeight: 1.12,
-          textTransform: 'uppercase',
-          textAlign: 'center',
-          transform: `scale(${0.88 + 0.12 * pop})`,
-          opacity: Math.min(1, pop * 1.4),
+          display: 'flex', alignItems: 'center', gap: 24, height: 146,
+          transform: `translateX(${(1 - slide) * -70}px)`, opacity: slide,
         }}
       >
-        {group.words.map((w, i) => (
-          <span key={i} style={{color: i === current ? theme.accent : theme.text}}>
-            {w.text}
-          </span>
-        ))}
+        <span
+          style={{
+            flexShrink: 0, width: 88, height: 88, borderRadius: 26, display: 'grid', placeItems: 'center',
+            background: theme.accent, color: theme.onAccent, fontFamily: theme.font, fontSize: 54, fontWeight: 900,
+          }}
+        >
+          {index + 1}
+        </span>
+        <span
+          style={{
+            fontFamily: theme.font, color: theme.text, fontWeight: 850, lineHeight: 1.12, letterSpacing: -0.5,
+            fontSize: shot.text.length > 34 ? 52 : 60,
+          }}
+        >
+          {shot.text}
+        </span>
       </div>
     </div>
   );
 };
 
-const Badge: React.FC<{theme: Theme}> = ({theme}) =>
-  theme.badge ? (
+const Outro: React.FC<{shot: Shot; tools: Tool[]; theme: Theme; brand: string; high: boolean}> = ({
+  shot, tools, theme, brand, high,
+}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const rise = (delay: number) => {
+    const p = spring({frame: frame - delay, fps, config: {damping: 15, stiffness: 150}});
+    return {opacity: p, transform: `translateY(${(1 - p) * 50}px)`};
+  };
+  const many = tools.length > 1;
+  return (
     <div
       style={{
-        position: 'absolute',
-        top: '2.5%',
-        left: '6%',
-        padding: '6px 16px',
-        borderRadius: 999,
-        background: theme.accent,
-        color: '#000',
-        fontFamily: theme.font,
-        fontSize: 30,
-        fontWeight: 900,
-        letterSpacing: 1,
+        position: 'absolute', top: high ? 150 : many ? 230 : 330, left: LEFT, width: TEXT_WIDTH,
+        display: 'flex', flexDirection: 'column', gap: 30, fontFamily: theme.font, color: theme.text,
       }}
     >
-      {theme.badge}
+      <div style={rise(0)}>
+        <BrandTag brand={brand} theme={theme} />
+      </div>
+      {tools.map((tool, i) => (
+        <div
+          key={tool.domain}
+          style={{
+            ...rise(i * 4), padding: many ? '26px 36px' : '44px 44px', borderRadius: 34,
+            background: 'rgba(12,13,18,0.86)', borderLeft: `12px solid ${theme.accent}`,
+          }}
+        >
+          <div style={{fontSize: many || tool.name.length > 26 ? 52 : 82, fontWeight: 900, lineHeight: 1.1}}>
+            {tool.name}
+          </div>
+          {tool.summary ? (
+            <div style={{marginTop: 12, fontSize: many ? 34 : 46, fontWeight: 600, lineHeight: 1.28}}>
+              {tool.summary.charAt(0).toUpperCase() + tool.summary.slice(1)}
+            </div>
+          ) : null}
+          <div style={{marginTop: many ? 10 : 20, fontSize: many ? 36 : 44, fontWeight: 700, color: theme.accent}}>{tool.domain}</div>
+        </div>
+      ))}
+      <div
+        style={{
+          ...rise(10), marginTop: 12, fontSize: many ? 50 : 60, fontWeight: 900, lineHeight: 1.14,
+          textShadow: '0 6px 24px rgba(0,0,0,0.6)',
+        }}
+      >
+        {shot.text}
+      </div>
     </div>
-  ) : null;
+  );
+};
+
+const domainOf = (shot: Shot, layer: number, tools: Tool[]) => {
+  const match = /^rec_(\d+)\//.exec(shot.layers[layer]?.src ?? '');
+  return tools[match ? Number(match[1]) : 0]?.domain ?? '';
+};
+
+const ShotView: React.FC<{shot: Shot; theme: Theme; tools: Tool[]; hook: CaptionWord[]; points: number; brand: string}> = ({
+  shot, theme, tools, hook, points, brand,
+}) => {
+  const frame = useCurrentFrame();
+  if (shot.kind === 'outro') {
+    return (
+      <>
+        {shot.layers.length ? (
+          <BrowserCard
+            {...CARD} layer={shot.layers[0]} theme={theme} domain={domainOf(shot, 0, tools)}
+            top={OUTRO_CARD_TOP} height={CARD_BOTTOM - OUTRO_CARD_TOP} zoom
+          />
+        ) : null}
+        <Outro shot={shot} tools={tools} theme={theme} brand={brand} high={shot.layers.length > 0} />
+      </>
+    );
+  }
+  if (shot.kind === 'split') {
+    const main = shot.active_layer ?? 0;
+    return (
+      <>
+        {shot.layers.slice(0, 2).map((layer, i) => (
+          <BrowserCard
+            key={i} {...CARD} layer={layer} theme={theme} domain={domainOf(shot, i, tools)}
+            {...SPLIT[i === main ? 0 : 1]} centerY={0.36}
+            outlined={shot.active_layer === i}
+            opacity={shot.active_layer === null || shot.active_layer === i ? 1 : 0.6}
+          />
+        ))}
+        <PointHeader shot={shot} total={points} theme={theme} />
+      </>
+    );
+  }
+  if (shot.point_index === null) {
+    return (
+      <>
+        <BrowserCard
+          {...CARD} layer={shot.layers[0]} theme={theme} domain={domainOf(shot, 0, tools)}
+          top={HOOK_CARD_TOP} height={CARD_BOTTOM - HOOK_CARD_TOP} zoom
+        />
+        <HookText shot={shot} words={hook} theme={theme} brand={brand} />
+      </>
+    );
+  }
+  // After the opening line the window grows to make room for the demo.
+  const top =
+    shot.point_index === 0
+      ? interpolate(frame, [0, 14], [HOOK_CARD_TOP, POINT_CARD_TOP], {
+          extrapolateRight: 'clamp',
+          easing: Easing.out(Easing.cubic),
+        })
+      : POINT_CARD_TOP;
+  return (
+    <>
+      <BrowserCard
+        {...CARD} layer={shot.layers[0]} theme={theme} domain={domainOf(shot, 0, tools)}
+        top={top} height={CARD_BOTTOM - top} zoom={shot.zoom}
+      />
+      <PointHeader shot={shot} total={points} theme={theme} />
+    </>
+  );
+};
 
 export const VideoTemplate: React.FC<{props: VideoProps; theme: Theme}> = ({props, theme}) => {
-  const {fps} = useVideoConfig();
+  const {fps, durationInFrames} = useVideoConfig();
+  const points = props.shots.filter((s) => s.point_index !== null).length;
+  // The opening and closing lines are already written large on screen.
+  const lastSegment = Math.max(0, ...props.captions.map((c) => c.segment));
+  const spoken = props.captions.filter((c) => c.segment > 0 && c.segment < lastSegment);
+  const fadeFrom = durationInFrames - MUSIC_FADE_S * fps;
   return (
-    <AbsoluteFill style={{background: '#000'}}>
+    <AbsoluteFill style={{background: theme.background[0]}}>
+      <Backdrop theme={theme} clip={null} />
       {props.shots.map((shot, i) => (
         <Sequence
           key={i}
           from={toFrames(shot.start, fps)}
-          durationInFrames={Math.max(1, toFrames(shot.end - shot.start, fps))}
+          durationInFrames={Math.max(1, toFrames(shot.end, fps) - toFrames(shot.start, fps))}
         >
-          <ShotView shot={shot} theme={theme} tools={props.tools} />
+          {shot.backdrop ? <Backdrop theme={theme} clip={shot.backdrop} dim={shot.kind === 'outro' ? 0.4 : 0.62} /> : null}
+          <ShotView
+            shot={shot} theme={theme} tools={props.tools} points={points} brand={props.brand}
+            hook={props.captions.filter((c) => c.segment === 0)}
+          />
         </Sequence>
       ))}
-      <Badge theme={theme} />
-      <Captions groups={props.captions} theme={theme} safe={props.safeZone} />
+      <Captions words={spoken} theme={theme} safe={props.safeZone} />
       <Audio src={staticFile(props.voice)} />
-      {props.music ? <Audio src={staticFile(props.music)} volume={props.musicVolume} loop /> : null}
+      {props.music ? (
+        <Audio
+          src={staticFile(props.music)}
+          volume={(f) => props.musicVolume * interpolate(f, [fadeFrom, durationInFrames], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})}
+          loop
+        />
+      ) : null}
     </AbsoluteFill>
   );
 };

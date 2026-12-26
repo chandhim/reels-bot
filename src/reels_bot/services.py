@@ -22,8 +22,10 @@ from reels_bot.interfaces import (
     Renderer,
     StatsSource,
     StockVideo,
+    ToolFinder,
     Transcriber,
 )
+from reels_bot.ops.progress import Progress
 
 
 @dataclass
@@ -43,7 +45,12 @@ class Services:
     publishers: dict[str, Publisher] = field(default_factory=dict)
     stats_sources: dict[str, StatsSource] = field(default_factory=dict)
     now: Callable[[], datetime] = utcnow
+    tools: ToolFinder | None = None  # finds a tool to use on camera
     safety_checks: bool = True  # P3: score gate, duplicate check, fact check
+    progress: Progress = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.progress = Progress(self.repo)
 
 
 T = TypeVar("T")
@@ -79,6 +86,7 @@ def build_services(settings: Settings, repo: Repo) -> Services:
     from reels_bot.ops.alerts import make_alerter
     from reels_bot.ops.tokens import TokenStore
     from reels_bot.record.recorder import PlaywrightPages, PlaywrightRecorder
+    from reels_bot.record.tool_finder import PlaywrightToolFinder
     from reels_bot.render.remotion import RemotionRenderer
     from reels_bot.voice.tts import KokoroTTS
 
@@ -130,6 +138,7 @@ def build_services(settings: Settings, repo: Repo) -> Services:
         repo=repo,
         llm=lazy(lambda: GeminiClient(secrets.gemini_api_key, repo, cfg.gemini.max_calls_per_day)),
         pages=PlaywrightPages(repo),
+        tools=PlaywrightToolFinder(repo),
         recorder=PlaywrightRecorder(media, repo),
         tts=lazy(lambda: KokoroTTS(cfg.voice.lang_code)),
         media=media,

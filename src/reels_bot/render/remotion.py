@@ -3,28 +3,53 @@
 from __future__ import annotations
 
 import json
+import os
 import random
+import re
 import shutil
 import subprocess
+import threading
+from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from reels_bot.captions.align import CaptionWord
 from reels_bot.formats import FORMATS
-from reels_bot.interfaces import Word
-from reels_bot.render.captions import caption_groups
+from reels_bot.ops.proc import kill_tree
 from reels_bot.render.timeline import Timeline
 
 FPS = 30
 WIDTH, HEIGHT = 1080, 1920
 MUSIC_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".aac"}
-MUSIC_VOLUME = 0.1  # about -20 dB under the voice (FR-RND-5)
+MUSIC_LUFS = -16.0  # every track is brought to the voice's own level first
+MUSIC_VOLUME = 0.16  # then played about 16 dB under it (FR-RND-5)
+THUMBNAIL = "Thumbnail"  # Remotion composition id
 RENDER_TIMEOUT_S = 1200
+LOAD_TIMEOUT_MS = 120_000  # one frame's footage; Remotion's own 30 s is too short while the computer is busy
 # FR-RND-4: captions never in the bottom 20% or the right 15%.
-SAFE_ZONE = {"bottomPct": 20, "rightPct": 15, "captionTopPct": 64, "captionLeftPct": 6}
+SAFE_ZONE = {"bottomPct": 20, "rightPct": 15, "captionTopPct": 65, "captionLeftPct": 6}
+
+
+_FRAMES = re.compile(r"(Rendered|Encoded) (?:frames )?(\d+)/(\d+)")
+ENCODE_SHARE = 0.1  # drawing frames is about 90% of the work, encoding the rest
+OUTPUT_TAIL_LINES = 40
 
 
 class RenderError(RuntimeError):
     pass
+
+
+def parse_progress(line: str) -> tuple[float, str] | None:
+    """Turn a Remotion progress line into (fraction done, text)."""
+    match = _FRAMES.search(line)
+    if match is None or int(match.group(3)) == 0:
+        return None
+    done, total = int(match.group(2)), int(match.group(3))
+    part = done / total
+    if match.group(1) == "Rendered":
+        return part * (1 - ENCODE_SHARE), f"Drawing frame {done} of {total}"
+    return 1 - ENCODE_SHARE + part * ENCODE_SHARE, f"Encoding frame {done} of {total}"
 
 
 def pick_music(music_dir: Path, recent: list[str], rng: random.Random | None = None) -> Path | None:
@@ -39,10 +64,12 @@ def pick_music(music_dir: Path, recent: list[str], rng: random.Random | None = N
 def build_props(
     fmt: str,
     timeline: Timeline,
-    words: list[Word],
+    captions: list[CaptionWord],
     voice_src: str,
     music_src: str | None,
     tools: list[dict[str, str]],
+    brand: str = "",
+    headline: str = "",
 ) -> dict[str, Any]:
     return {
         "format": fmt,
@@ -54,56 +81,92 @@ def build_props(
         "music": music_src,
         "musicVolume": MUSIC_VOLUME,
         "shots": timeline.to_props(),
-        "captions": caption_groups(
-            [{"text": w.text, "start": w.start_s, "end": w.end_s} for w in words], big_text_spans(timeline)
-        ),
+        "captions": [c.to_dict() for c in captions],
         "tools": tools,
+        "brand": brand,
+        "thumbnail": {"headline": headline, "covers": timeline.covers},
         "safeZone": SAFE_ZONE,
     }
-
-
-def big_text_spans(timeline: Timeline) -> list[tuple[float, float]]:
-    """Times when the hook or CTA is on screen as big text (shots with no point index, not split screens)."""
-    return [(s.start, s.end) for s in timeline.shots if s.point_index is None and s.kind != "split"]
 
 
 class RemotionRenderer:
     def __init__(self, project_dir: Path) -> None:
         self.project_dir = project_dir
 
-    def render(self, composition: str, props_path: Path, out_path: Path) -> None:
+    def render(
+        self,
+        composition: str,
+        props_path: Path,
+        out_path: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> None:
+        options = ["--codec=h264", "--audio-codec=aac", "--crf=18", "--jpeg-quality=95"]
+        self._run("render", composition, props_path, out_path, options, on_progress)
+
+    def still(self, composition: str, props_path: Path, out_path: Path) -> None:
+        """Draw one picture, such as the thumbnail."""
+        self._run("still", composition, props_path, out_path, ["--image-format=jpeg", "--jpeg-quality=90"])
+
+    def _run(
+        self,
+        command: str,
+        composition: str,
+        props_path: Path,
+        out_path: Path,
+        options: list[str],
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> None:
         npx = shutil.which("npx") or shutil.which("npx.cmd")
         if not npx:
             raise RenderError("npx is not on PATH; install Node 20+")
-        public_dir = props_path.parent
         args = [
             npx,
             "remotion",
-            "render",
+            command,
             "src/index.ts",
             composition,
             str(out_path.resolve()),
             f"--props={props_path.resolve()}",
-            f"--public-dir={public_dir.resolve()}",
-            "--codec=h264",
-            "--audio-codec=aac",
-            "--crf=17",
-            "--x264-preset=slow",
-            "--log=error",
+            f"--public-dir={props_path.parent.resolve()}",
+            *options,
+            f"--timeout={LOAD_TIMEOUT_MS}",
+            "--log=info",
         ]
+        proc = subprocess.Popen(
+            args,
+            cwd=self.project_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            start_new_session=os.name != "nt",
+        )
+        timed_out = threading.Event()
+
+        def stop() -> None:
+            timed_out.set()
+            kill_tree(proc)
+
+        timer = threading.Timer(RENDER_TIMEOUT_S, stop)
+        timer.start()
+        tail: deque[str] = deque(maxlen=OUTPUT_TAIL_LINES)
         try:
-            result = subprocess.run(
-                args,
-                cwd=self.project_dir,
-                capture_output=True,
-                text=True,
-                timeout=RENDER_TIMEOUT_S,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise RenderError("Remotion render timed out") from exc
-        if result.returncode != 0:
-            raise RenderError(f"Remotion render failed: {(result.stderr or result.stdout)[-1500:]}")
+            for line in proc.stdout or ():
+                step = parse_progress(line)
+                if step is None:
+                    tail.append(line.rstrip())
+                elif on_progress is not None:
+                    on_progress(*step)
+            code = proc.wait()
+        finally:
+            timer.cancel()
+            kill_tree(proc)
+        if timed_out.is_set():
+            raise RenderError(f"Remotion render timed out after {RENDER_TIMEOUT_S // 60} minutes")
+        if code != 0:
+            raise RenderError("Remotion render failed: " + "\n".join(tail)[-1500:])
 
 
 def composition_for(fmt: str) -> str:

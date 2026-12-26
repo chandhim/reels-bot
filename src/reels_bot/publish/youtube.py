@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from reels_bot.interfaces import PostMetrics, PublishError, PublishRequest, PublishResult, RemoteStatus
 from reels_bot.ops.log import external_call
 from reels_bot.ops.tokens import TokenStore
+from reels_bot.publish.common import mentions_video
 
 if TYPE_CHECKING:
     from reels_bot.db.repo import Repo
@@ -58,6 +61,13 @@ def classify_google_error(status: int, content: bytes | str) -> str:
     return "permanent"
 
 
+def _analytics_start(published_at: str) -> str:
+    """The day before publishing: Analytics counts days in Pacific time, which is behind the UTC publish date."""
+    if not published_at:
+        return "2020-01-01"
+    return (date.fromisoformat(published_at[:10]) - timedelta(days=1)).isoformat()
+
+
 class YouTubeClient:
     platform = "youtube"
 
@@ -70,6 +80,7 @@ class YouTubeClient:
         self._creds: Any = None
 
     def _credentials(self) -> Any:
+        from google.auth.exceptions import TransportError
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
 
@@ -82,7 +93,10 @@ class YouTubeClient:
             try:
                 self._creds.refresh(Request())
             except Exception as exc:
-                raise PublishError(f"YouTube token refresh failed: {type(exc).__name__}", kind="account") from exc
+                offline = isinstance(exc, TransportError) or getattr(exc, "retryable", False)
+                raise PublishError(
+                    f"YouTube token refresh failed: {type(exc).__name__}", kind="temporary" if offline else "account"
+                ) from exc
             self.store.save(TOKEN_NAME, json.loads(self._creds.to_json()))
         return self._creds
 
@@ -140,9 +154,15 @@ class YouTubeClient:
         video_id = str(response["id"])
         return PublishResult(video_id, f"https://youtube.com/shorts/{video_id}")
 
+    def set_thumbnail(self, remote_id: str, path: Path) -> None:
+        """Custom cover. For Shorts, YouTube only applies it once the video has been processed."""
+        from googleapiclient.http import MediaFileUpload
+
+        media = MediaFileUpload(str(path), mimetype="image/jpeg")
+        self._wrap("thumbnails.set", lambda: self._yt().thumbnails().set(videoId=remote_id, media_body=media).execute())
+
     def find_existing(self, request: PublishRequest) -> PublishResult | None:
         """AT-2: find an upload of this video (its links carry utm_content=<video_id>) among recent uploads."""
-        marker = f"utm_content={request.video_id}"
         channels = self._wrap(
             "channels.list", lambda: self._yt().channels().list(part="contentDetails", mine=True).execute()
         )
@@ -156,7 +176,7 @@ class YouTubeClient:
         )
         for item in listing.get("items", []):
             snippet = item.get("snippet", {})
-            if marker in str(snippet.get("description", "")):
+            if mentions_video(snippet.get("description"), request.video_id):
                 vid = str(snippet["resourceId"]["videoId"])
                 return PublishResult(vid, f"https://youtube.com/shorts/{vid}")
         return None
@@ -191,22 +211,20 @@ class YouTubeClient:
         if not items:
             return PostMetrics()
         stats = items[0].get("statistics", {})
-        published = str(items[0].get("snippet", {}).get("publishedAt", ""))[:10]
+        start = _analytics_start(str(items[0].get("snippet", {}).get("publishedAt", "")))
         avg_pct: float | None = None
         try:
             if self._analytics is None:
                 self._analytics = build(
                     "youtubeAnalytics", "v2", credentials=self._credentials(), cache_discovery=False
                 )
-            from datetime import UTC, datetime
-
             report = self._wrap(
                 "analytics.reports.query",
                 lambda: (
                     self._analytics.reports()
                     .query(
                         ids="channel==MINE",
-                        startDate=published or "2020-01-01",
+                        startDate=start,
                         endDate=datetime.now(UTC).strftime("%Y-%m-%d"),
                         metrics="averageViewPercentage",
                         filters=f"video=={remote_id}",

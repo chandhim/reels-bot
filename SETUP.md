@@ -7,11 +7,13 @@ Everything here is free. **Never link a billing account or enable a paid tier an
 
 ---
 
+Keys, sign-ins and the schedule can also be done in Studio, under **Accounts & Keys** and **System & Safety**, instead of editing `.env` and running the commands below.
+
 ## P1: post to YouTube automatically
 
 ### 1. Install the tools
 
-**The easy way:** double-click `Start reels-bot` in the project folder. It installs everything in the table below with winget, sets up the Python environment and the Remotion packages, and opens the dashboard. Then do steps 2 to 9 and enter what they give you on the dashboard's **Setup** page instead of editing `.env` by hand; sign in there too (step 5.4), and turn the schedule on there (step 11).
+**The easy way:** double-click `Start reels-bot` in the project folder. It installs everything in the table below with winget, sets up the Python environment and the Remotion packages, and opens the dashboard. Then do steps 2 to 9 and enter what they give you on the dashboard's **Accounts & Keys** page instead of editing `.env` by hand; sign in there too (step 5.4), and turn the schedule on under **System & Safety** (step 11).
 
 **By hand:**
 
@@ -75,7 +77,11 @@ https://aistudio.google.com/apikey: create a key in a project **with no billing*
 
 ### 8. Music
 
-Download 15–20 tracks from the YouTube Audio Library (YouTube Studio > Audio library) filtered to **"Attribution not required"**, into `assets/music/`. The bot picks one per video at 10% volume. These files are git-ignored.
+Run `reels-bot add-music`: it makes six calm starter tracks on your computer, with no rights attached. For more variety, add tracks from the YouTube Audio Library (YouTube Studio > Audio library) filtered to **"Attribution not required"** to `assets/music/`. The bot uses a different track each time, brings it to one level and plays it about 16 dB under the voice. These files are git-ignored.
+
+### Channel name and thumbnails
+
+`brand.name` in `config.yaml` (Studio: Settings > Channel name on videos) appears on every thumbnail, opening and closing card. The bot draws a thumbnail for each video and sets it on YouTube after the upload is processed. YouTube only accepts custom thumbnails from verified accounts (https://www.youtube.com/verify); if it refuses one, the post stays up and the log says `thumbnail_refused`.
 
 ### 9. Power settings
 
@@ -144,7 +150,7 @@ Tokens refresh automatically; you get an alert 7 days before one expires.
 | Command | Use |
 | --- | --- |
 | `reels-bot status` | Queue, last 10 posts, pause state, today's API usage |
-| `reels-bot dashboard` | Local admin page at http://127.0.0.1:8765 (what `Start reels-bot` opens). **Videos**: watch each video with its scores and reasons, post or reject it, prepare a manual TikTok upload, resume after a pause; posting here is a manual action, so it works even with `dry_run: true`. **Run**: start produce, publish-due, collect-stats or cleanup and watch the output. **Setup**: health check, keys, sign-in, posting settings and the Windows schedule |
+| `reels-bot dashboard` | Opens the Studio pages in your browser at http://127.0.0.1:8765 (what `Start reels-bot` runs) |
 | `reels-bot resume` | Lift a policy/account pause after you've checked the platform |
 | `reels-bot doctor` | Re-check setup |
 | `data/reports/<date>.md` | Weekly report |

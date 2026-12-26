@@ -1,176 +1,201 @@
-"""Jobs started from the dashboard. Each runs the reels-bot CLI in its own process.
-
-A separate process keeps heavy models out of the dashboard, and the CLI takes the same file locks as the
-scheduled tasks, so a job started here and a scheduled run never work on the same thing at once.
-"""
+"""Safe background job runner for triggering reels-bot CLI commands from the dashboard."""
 
 from __future__ import annotations
 
-import itertools
 import os
+import re
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-LOG_TAIL_BYTES = 24_000
-KEEP_JOBS = 20
-MAX_PRODUCE_COUNT = 5
-CLI = [sys.executable, "-m", "reels_bot.cli"]
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+from reels_bot.ops.proc import kill_tree
 
-
-@dataclass(frozen=True)
-class JobKind:
-    name: str
-    label: str
-    args: tuple[str, ...]
-
-
-JOB_KINDS = {
-    k.name: k
-    for k in (
-        JobKind("produce", "Make videos", ("produce",)),
-        JobKind("publish-due", "Post what's due", ("publish-due",)),
-        JobKind("collect-stats", "Collect stats", ("collect-stats",)),
-        JobKind("cleanup", "Clean up old files", ("cleanup",)),
-    )
+ALLOWED_COMMANDS: dict[str, str] = {
+    "produce": "Produce new video(s) into the queue",
+    "make": "Make a video from your idea",
+    "publish": "Post one video now",
+    "retry": "Retry failed or rejected video(s)",
+    "publish-due": "Publish queued video(s) whose slot has passed",
+    "run-once": "Produce 1 video and publish immediately",
+    "collect-stats": "Collect 48h/7d stats and update weekly report",
+    "cleanup": "Delete expired work folders",
+    "doctor": "Run full environment & setup diagnostics",
 }
 
+MAX_OUTPUT_LINES = 300
+MAX_HISTORY = 25
+MAX_RETRY_IDS = 25
 
-class JobError(ValueError):
-    """The job cannot start; the message says why."""
+
+def _positive_ids(value: Any, name: str) -> list[str]:
+    if not isinstance(value, list) or not value or not all(type(i) is int and i > 0 for i in value):
+        raise ValueError(f"{name} must be a non-empty list of numbers")
+    return [str(i) for i in value]
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
 
 
 @dataclass
-class Job:
-    id: int
-    kind: JobKind
-    log: Path
-    started_at: datetime
-    process: subprocess.Popen[bytes] | None = None
-    finished_at: datetime | None = None
+class JobRecord:
+    id: str
+    command: str
+    args: list[str]
+    status: str = "running"  # running | succeeded | failed | cancelled
+    started_at: str = field(default_factory=_now_iso)
+    finished_at: str | None = None
     exit_code: int | None = None
-    stopped: bool = False
-    detail: str = ""
-    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    output: deque[str] = field(default_factory=lambda: deque(maxlen=MAX_OUTPUT_LINES))
+    _proc: subprocess.Popen[str] | None = field(default=None, repr=False)
 
-    def poll(self) -> None:
-        with self._lock:
-            if self.process is None or self.exit_code is not None:
-                return
-            code = self.process.poll()
-            if code is not None:
-                self.exit_code = code
-                self.finished_at = datetime.now(UTC)
-
-    @property
-    def running(self) -> bool:
-        self.poll()
-        return self.exit_code is None
-
-    def to_dict(self) -> dict[str, Any]:
-        self.poll()
+    def to_dict(self, *, include_output: bool = True) -> dict[str, Any]:
         return {
             "id": self.id,
-            "kind": self.kind.name,
-            "label": self.kind.label,
-            "detail": self.detail,
-            "started_at": self.started_at.isoformat(),
-            "finished_at": self.finished_at.isoformat() if self.finished_at else None,
-            "running": self.exit_code is None,
+            "command": self.command,
+            "args": list(self.args),
+            "label": ALLOWED_COMMANDS.get(self.command, self.command),
+            "status": self.status,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
             "exit_code": self.exit_code,
-            "stopped": self.stopped,
-            "log": tail(self.log),
+            "output": list(self.output) if include_output else [],
+            "line_count": len(self.output),
         }
 
 
-def tail(path: Path, limit: int = LOG_TAIL_BYTES) -> str:
-    if not path.exists():
-        return ""
-    with path.open("rb") as fh:
-        size = fh.seek(0, os.SEEK_END)
-        fh.seek(max(0, size - limit))
-        data = fh.read()
-    text = data.decode("utf-8", "replace")
-    return text if size <= limit else text.split("\n", 1)[-1]
-
-
-def kill_tree(process: subprocess.Popen[bytes]) -> None:
-    """Stop the job and what it started (Node for Remotion, FFmpeg), not just the Python process."""
-    if sys.platform == "win32":
-        subprocess.run(
-            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-            capture_output=True,
-            check=False,
-            creationflags=NO_WINDOW,
-        )
-    else:
-        process.terminate()
-
-
 class JobRunner:
-    def __init__(
-        self,
-        root: Path,
-        log_dir: Path,
-        cli: list[str] | None = None,
-        launch: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
-    ) -> None:
-        self.root = root
-        self.log_dir = log_dir
-        self.cli = cli or CLI
-        self.launch = launch
-        self.jobs: list[Job] = []
-        self._ids = itertools.count(1)
+    """Runs allowlisted reels-bot CLI subcommands asynchronously with live output capture."""
+
+    def __init__(self, project_root: Path, python_exe: str | None = None) -> None:
+        self.project_root = project_root.resolve()
+        self.python_exe = python_exe or sys.executable
         self._lock = threading.Lock()
+        self._jobs: list[JobRecord] = []
 
-    def start(self, kind_name: str, count: int | None = None) -> Job:
-        kind = JOB_KINDS.get(kind_name)
-        if kind is None:
-            raise JobError(f"Unknown job: {kind_name}")
-        args = list(kind.args)
-        detail = ""
-        if kind.name == "produce" and count is not None:
-            if not 1 <= count <= MAX_PRODUCE_COUNT:
-                raise JobError(f"Make between 1 and {MAX_PRODUCE_COUNT} videos at a time")
-            args += ["--count", str(count)]
-            detail = f"{count} video{'s' if count != 1 else ''}"
+    def _build_args(self, command: str, options: dict[str, Any]) -> list[str]:
+        if command not in ALLOWED_COMMANDS:
+            raise ValueError(f"Unsupported command: {command!r}")
+        args = [command]
+        if command == "produce":
+            raw_count = options.get("count")
+            if raw_count is not None:
+                count = max(1, min(10, int(raw_count)))
+                args.extend(["--count", str(count)])
+        elif command == "retry":
+            args.extend(_positive_ids(options.get("video_ids"), "video_ids")[:MAX_RETRY_IDS])
+        elif command == "publish":
+            args.extend(_positive_ids([options.get("video_id")], "video_id"))
+        elif command == "make":
+            args.extend(_positive_ids(options.get("idea_ids"), "idea_ids"))
+            for name in ("format", "voice"):
+                value = options.get(name)
+                if value and not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", str(value)):
+                    raise ValueError(f"{name} is not valid")
+                if value:
+                    args.extend([f"--{name}", str(value)])
+        elif command == "run-once":
+            if options.get("publish_now", True):
+                args.append("--publish-now")
+        elif command == "doctor" and options.get("online"):
+            args.append("--online")
+        return args
+
+    def start(self, command: str, options: dict[str, Any] | None = None) -> dict[str, Any]:
+        opts = options or {}
+        cli_args = self._build_args(command, opts)
+
         with self._lock:
-            if any(j.kind.name == kind.name and j.running for j in self.jobs):
-                raise JobError(f"{kind.label} is already running")
-            job_id = next(self._ids)
-            self.log_dir.mkdir(parents=True, exist_ok=True)
-            started = datetime.now(UTC)
-            log = self.log_dir / f"{started:%Y%m%d-%H%M%S}-{kind.name}.log"
-            job = Job(job_id, kind, log, started, detail=detail)
-            env = {**os.environ, "REELS_BOT_HOME": str(self.root), "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
-            with log.open("wb") as out:
-                job.process = self.launch(
-                    [*self.cli, *args],
-                    cwd=self.root,
-                    env=env,
-                    stdout=out,
-                    stderr=subprocess.STDOUT,
-                    stdin=subprocess.DEVNULL,
-                    creationflags=NO_WINDOW,
-                )
-            self.jobs.insert(0, job)
-            del self.jobs[KEEP_JOBS:]
-        return job
+            for existing in self._jobs:
+                if existing.status == "running" and existing.args == cli_args:
+                    return {
+                        "ok": False,
+                        "error": f"'{' '.join(cli_args)}' is already running.",
+                        "job": existing.to_dict(),
+                    }
 
-    def stop(self, job_id: int) -> Job:
-        job = next((j for j in self.jobs if j.id == job_id), None)
-        if job is None:
-            raise JobError("No such job")
-        if job.running and job.process is not None:
-            job.stopped = True
-            kill_tree(job.process)
-        return job
+            job = JobRecord(id=uuid.uuid4().hex[:10], command=command, args=cli_args)
+            env = dict(os.environ)
+            env["REELS_BOT_HOME"] = str(self.project_root)
+            env["PYTHONUNBUFFERED"] = "1"
 
-    def snapshot(self) -> list[dict[str, Any]]:
-        return [j.to_dict() for j in self.jobs]
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.Popen(
+                [self.python_exe, "-m", "reels_bot.cli", *cli_args],
+                cwd=str(self.project_root),
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=creationflags,
+                start_new_session=os.name != "nt",
+            )
+            job._proc = proc
+            self._jobs.insert(0, job)
+            if len(self._jobs) > MAX_HISTORY:
+                self._jobs = self._jobs[:MAX_HISTORY]
+
+        threading.Thread(target=self._pump_output, args=(job,), daemon=True).start()
+        return {"ok": True, "message": f"Started '{command}' job.", "job": job.to_dict()}
+
+    def _pump_output(self, job: JobRecord) -> None:
+        proc = job._proc
+        if proc is None:
+            return
+        try:
+            if proc.stdout is not None:
+                for line in proc.stdout:
+                    with self._lock:
+                        job.output.append(line.rstrip("\r\n"))
+            code = proc.wait()
+            with self._lock:
+                job.exit_code = code
+                job.finished_at = _now_iso()
+                if job.status == "running":
+                    job.status = "succeeded" if code == 0 else "failed"
+                job._proc = None
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            with self._lock:
+                job.output.append(f"[runner error] {type(exc).__name__}: {exc}")
+                job.status = "failed"
+                job.finished_at = _now_iso()
+                job._proc = None
+
+    def cancel(self, job_id: str) -> dict[str, Any]:
+        with self._lock:
+            job = next((j for j in self._jobs if j.id == job_id), None)
+            if job is None:
+                return {"ok": False, "error": f"Job {job_id!r} not found."}
+            if job.status != "running" or job._proc is None:
+                return {"ok": False, "error": f"Job {job_id!r} is not running."}
+            job.status = "cancelled"
+            job.output.append("[cancelled by admin]")
+            proc = job._proc
+        kill_tree(proc)
+        return {"ok": True, "message": f"Stopped '{job.command}' job."}
+
+    def list_jobs(self) -> dict[str, Any]:
+        with self._lock:
+            running = [j.to_dict(include_output=True) for j in self._jobs if j.status == "running"]
+            recent = [j.to_dict(include_output=True) for j in self._jobs[:10]]
+        return {
+            "running_count": len(running),
+            "running": running,
+            "recent": recent,
+            "commands": [{"id": k, "label": v} for k, v in ALLOWED_COMMANDS.items()],
+        }
+
+    def stop_all(self) -> None:
+        with self._lock:
+            procs = [j._proc for j in self._jobs if j.status == "running" and j._proc is not None]
+        for proc in procs:
+            kill_tree(proc)

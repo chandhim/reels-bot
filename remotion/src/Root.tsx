@@ -1,6 +1,7 @@
 import React from 'react';
-import {Composition, type CalculateMetadataFunction} from 'remotion';
+import {Composition, Still, type CalculateMetadataFunction} from 'remotion';
 import {HiddenFeature, ThreeTools, ToolSpotlight, ToolVsTool} from './formats';
+import {Thumbnail} from './thumbnail';
 import type {VideoProps} from './types';
 
 const defaults: VideoProps = {
@@ -15,7 +16,9 @@ const defaults: VideoProps = {
   shots: [],
   captions: [],
   tools: [],
-  safeZone: {bottomPct: 20, rightPct: 15, captionTopPct: 58, captionLeftPct: 6},
+  brand: '',
+  thumbnail: {headline: '', covers: []},
+  safeZone: {bottomPct: 20, rightPct: 15, captionTopPct: 65, captionLeftPct: 6},
 };
 
 const metadata: CalculateMetadataFunction<VideoProps> = ({props}) => ({
@@ -47,5 +50,6 @@ export const RemotionRoot: React.FC = () => (
         calculateMetadata={metadata}
       />
     ))}
+    <Still id="Thumbnail" component={Thumbnail} width={1080} height={1920} defaultProps={defaults} />
   </>
 );

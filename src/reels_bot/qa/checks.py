@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from difflib import SequenceMatcher
 
 from reels_bot.config import QualityConfig
 from reels_bot.interfaces import ProbeInfo
@@ -12,21 +13,33 @@ from reels_bot.script.writer import find_banned
 MAX_SIZE_BYTES = 100 * 1024 * 1024
 MAX_SILENCE_S = 1.5
 MIN_TRANSCRIPT_OVERLAP = 0.9
+MIN_LETTER_RUN = 4  # shorter runs match by chance
 DISCLOSURE = "Links may earn me a commission."
 
-_NUMBER_WORDS = {
-    "0": "zero",
-    "1": "one",
-    "2": "two",
-    "3": "three",
-    "4": "four",
-    "5": "five",
-    "6": "six",
-    "7": "seven",
-    "8": "eight",
-    "9": "nine",
-    "10": "ten",
-}
+_ONES = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+]
+_TENS = ["zero", "ten", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+MAX_SPELLED = 999_999
 
 
 def probe_problems(info: ProbeInfo, quality: QualityConfig) -> list[str]:
@@ -56,20 +69,39 @@ def silence_problems(silences: list[tuple[float, float]], max_s: float = MAX_SIL
     return [f"silence of {end - start:.1f}s at {start:.1f}s" for start, end in silences if end - start > max_s]
 
 
+def _spell(number: int) -> list[str]:
+    """104 -> one hundred four, the way the voice reads it."""
+    if number < 20:
+        return [_ONES[number]]
+    if number < 100:
+        return [_TENS[number // 10], *(_spell(number % 10) if number % 10 else [])]
+    unit, name = (100, "hundred") if number < 1000 else (1000, "thousand")
+    return [*_spell(number // unit), name, *(_spell(number % unit) if number % unit else [])]
+
+
 def _tokens(text: str) -> list[str]:
-    words = re.findall(r"[a-z0-9]+", text.lower().replace("’", "'").replace("'", ""))
-    return [_NUMBER_WORDS.get(w, w) for w in words]
+    """Lower-case words with numbers spelled out, so "104" and "one hundred four" compare equal."""
+    cleaned = re.sub(r"(?<=\d),(?=\d{3})", "", text.lower().replace("’", "").replace("'", "").replace("%", " percent"))
+    out: list[str] = []
+    for word in re.findall(r"[a-z]+|\d+", cleaned):
+        out.extend(_spell(int(word)) if word.isdigit() and int(word) <= MAX_SPELLED else [word])
+    return out
 
 
 def transcript_overlap(transcript: str, narration: str) -> float:
-    """Share of narration words that appear in the transcript (multiset), 0..1."""
-    want = Counter(_tokens(narration))
-    have = Counter(_tokens(transcript))
-    total = sum(want.values())
-    if total == 0:
+    """Share of the narration found in the transcript, 0..1.
+
+    Uses the better of a word match and a letter match. The letter match ignores spaces, because the
+    transcriber often splits or joins product names ("nanocodec" / "nano codec") without mishearing them.
+    """
+    want, have = _tokens(narration), _tokens(transcript)
+    if not want:
         return 1.0
-    matched = sum(min(count, have[word]) for word, count in want.items())
-    return matched / total
+    counts = Counter(have)
+    by_word = sum(min(count, counts[word]) for word, count in Counter(want).items()) / len(want)
+    want_letters, have_letters = "".join(want), "".join(have)
+    blocks = SequenceMatcher(None, want_letters, have_letters, autojunk=False).get_matching_blocks()
+    return max(by_word, sum(b.size for b in blocks if b.size >= MIN_LETTER_RUN) / len(want_letters))
 
 
 def transcript_problems(transcript: str, narration: str, minimum: float = MIN_TRANSCRIPT_OVERLAP) -> list[str]:

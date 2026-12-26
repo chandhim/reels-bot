@@ -10,6 +10,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from reels_bot.ops.proc import NO_WINDOW
+
 
 def restrict_to_owner(path: Path) -> None:
     """Make a token file readable only by the current user account."""
@@ -19,6 +21,7 @@ def restrict_to_owner(path: Path) -> None:
             ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
             capture_output=True,
             check=False,
+            creationflags=NO_WINDOW,
         )
     else:
         path.chmod(0o600)
